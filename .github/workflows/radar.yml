@@ -115,11 +115,15 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-          LIMIT: ${{ inputs.limit || 1500 }}
+          LIMIT: ${{ inputs.limit }}
+          # Three concurrent fetches (network only; parsing and DB writes stay sequential).
+          GENESIS_FETCH_WORKERS: '3'
           AI_LIMIT: ${{ inputs.ai_limit || 0 }}
           AI: ${{ steps.mode.outputs.ai }}
           DIGEST: ${{ steps.mode.outputs.digest }}
         run: |
+          # Scheduled/push runs have no inputs: collect-only runs drain more of the backfill.
+          if [ -z "$LIMIT" ]; then if [ "$AI" = "true" ]; then LIMIT=1500; else LIMIT=6000; fi; fi
           args="--limit $LIMIT"
           # Collection time budget: long for collect-only backfill runs, shorter when AI steps follow.
           if [ "$AI" = "true" ]; then export GENESIS_COLLECT_BUDGET_S=3000; else export GENESIS_COLLECT_BUDGET_S=14400; fi

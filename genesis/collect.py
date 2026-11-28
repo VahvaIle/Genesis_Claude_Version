@@ -11,6 +11,8 @@ is imported on demand). One run:
      the adapter's host allowlist, call `adapter.handle`, store its Documents and insert the
      QueueItems it discovered -- until `limit` rows are fetched, the queue is empty or the
      time budget is spent. New discoveries are processed in the same run by priority.
+     With GENESIS_FETCH_WORKERS=N the top N pending rows are fetched concurrently (network
+     only); handling and all database writes stay on the main thread, in priority order.
 
 Storage: one `raw_documents` row per distinct content hash. The hash is sha256 of the raw
 bytes, except for HTML documents whose text the adapter extracted: the portal embeds random
@@ -28,7 +30,9 @@ the row stays `error` for good.
 import datetime as dt
 import hashlib
 import json
+import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from genesis import db, fetch, rules
@@ -120,11 +124,24 @@ def backlog(conn):
     return out
 
 
-def _next_row(conn, names):
+def _next_rows(conn, names, k=1):
     marks = ",".join("?" * len(names))
     return conn.execute(
         f"SELECT rowid AS rid, * FROM crawl_queue WHERE status='pending' AND adapter IN ({marks})"
-        " ORDER BY priority, discovered_at, rowid LIMIT 1", names).fetchone()
+        " ORDER BY priority, discovered_at, rowid LIMIT ?", (*names, max(1, k))).fetchall()
+
+
+def _next_row(conn, names):
+    rows = _next_rows(conn, names, 1)
+    return rows[0] if rows else None
+
+
+def fetch_workers():
+    """Concurrent fetches per batch: GENESIS_FETCH_WORKERS (1-8, default 1 = sequential)."""
+    try:
+        return max(1, min(8, int(os.getenv("GENESIS_FETCH_WORKERS", "1") or 1)))
+    except ValueError:
+        return 1
 
 
 # --- storage ---------------------------------------------------------------------------
@@ -196,7 +213,7 @@ def reprioritise(conn, adapters):
 
 
 def run(conn, limit=300, get=None, sources_dir="config/sources", raw_dir=Path("data/raw"),
-        time_budget_s=None, configs=None, keep_raw=None):
+        time_budget_s=None, configs=None, keep_raw=None, fetch_workers_n=None):
     """Drain up to `limit` queue rows. `get(hosts, url) -> (final_url, content_type, raw)`
     defaults to genesis.fetch.get. `configs` (list of dicts) overrides `sources_dir`;
     `keep_raw` overrides the per-source flag."""
@@ -229,58 +246,41 @@ def run(conn, limit=300, get=None, sources_dir="config/sources", raw_dir=Path("d
     conn.commit()
 
     names = list(adapters)
-    since_commit = 0
-    while stats["fetched"] < limit:
-        if time_budget_s is not None and time.monotonic() - started > time_budget_s:
-            stats["note"] = "time budget reached"
-            break
-        row = _next_row(conn, names)
-        if row is None:
-            break
-        adapter = adapters[row["adapter"]]
-        item = dict(row)
-        item.pop("rid", None)
-        item["meta"] = json.loads(row["meta"] or "{}")
-        refresh_days = item["meta"].pop(REFRESH_KEY, None)
-        stats["fetched"] += 1
-        stats["by_kind"][row["kind"]] = stats["by_kind"].get(row["kind"], 0) + 1
+    workers = fetch_workers() if fetch_workers_n is None else max(1, int(fetch_workers_n))
+    stats["fetch_workers"] = workers
+
+    def fetch_one(row):
+        """Network only (may run in a worker thread): ((final, ctype, raw), None) or (None, exc)."""
         try:
-            if not fetch.permitted(adapter.hosts, row["url"]):
+            hosts = adapters[row["adapter"]].hosts
+            if not fetch.permitted(hosts, row["url"]):
                 raise ValueError("outside official source allowlist")
-            final, ctype, raw = get(adapter.hosts, row["url"])
+            return get(hosts, row["url"]), None
         except Exception as exc:
-            _fail(conn, stats, row, exc, give_up=_permanent(exc))
-            continue
-        try:
-            result = adapter.handle(item, Fetched(final, ctype or "", raw))
-        except Exception as exc:
-            stats["parse_failures"] += 1
-            _fail(conn, stats, row, exc, give_up=row["attempts"] + 1 >= MAX_ATTEMPTS, prefix="parse: ")
-            continue
-        keep_raw_src = adapter.config.get("keep_raw", False) if keep_raw is None else keep_raw
-        try:
-            for doc in result.documents:
-                _, is_new = store_document(conn, doc, source_ids[adapter.name], raw_dir, keep_raw_src)
-                if is_new:
-                    stats["new_documents"] += 1
-                    stats["documents_by_type"][doc.doc_type] = stats["documents_by_type"].get(doc.doc_type, 0) + 1
-                    if doc.item_title:
-                        kept = rules.keep_item(doc.item_title, doc.text or "")[0]
-                        stats["rule_kept" if kept else "rule_dropped"] += 1
-                else:
-                    stats["duplicates"] += 1
-        except OSError as exc:
-            _fail(conn, stats, row, exc, give_up=False, prefix="store: ")
-            continue
-        stats["enqueued"] += enqueue(conn, adapter, result.enqueue, parent_url=final)
-        override = getattr(result, "refresh_after_days", None)
-        days = refresh_days if override is None else override
-        conn.execute("UPDATE crawl_queue SET status='done', fetched_at=?, refresh_after=?, last_error=NULL"
-                     " WHERE url=?", (db.now(), _later(days), row["url"]))
-        since_commit += 1
-        if since_commit >= COMMIT_EVERY:
-            conn.commit()
-            since_commit = 0
+            return None, exc
+
+    # The top `workers` pending rows are fetched concurrently; handling and every database
+    # write stay on this thread, in priority order. workers=1 is the plain sequential loop.
+    pool = ThreadPoolExecutor(max_workers=workers) if workers > 1 else None
+    since_commit = 0
+    try:
+        while stats["fetched"] < limit:
+            if time_budget_s is not None and time.monotonic() - started > time_budget_s:
+                stats["note"] = "time budget reached"
+                break
+            rows = _next_rows(conn, names, min(workers, limit - stats["fetched"]))
+            if not rows:
+                break
+            results = list(pool.map(fetch_one, rows)) if pool else [fetch_one(rows[0])]
+            for row, (got, err) in zip(rows, results):
+                if _process(conn, stats, adapters[row["adapter"]], source_ids, row, got, err, raw_dir, keep_raw):
+                    since_commit += 1
+                if since_commit >= COMMIT_EVERY:
+                    conn.commit()
+                    since_commit = 0
+    finally:
+        if pool:
+            pool.shutdown(wait=True)
     conn.commit()
     elapsed = time.monotonic() - started
     stats["elapsed_s"] = round(elapsed, 1)
@@ -289,6 +289,47 @@ def run(conn, limit=300, get=None, sources_dir="config/sources", raw_dir=Path("d
     stats["backlog"] = backlog(conn)
     stats["queue_pending"] = stats["backlog"]["pending"]
     return stats
+
+
+def _process(conn, stats, adapter, source_ids, row, got, err, raw_dir, keep_raw):
+    """Handle one fetched queue row on the main thread. True when the row is done."""
+    item = dict(row)
+    item.pop("rid", None)
+    item["meta"] = json.loads(row["meta"] or "{}")
+    refresh_days = item["meta"].pop(REFRESH_KEY, None)
+    stats["fetched"] += 1
+    stats["by_kind"][row["kind"]] = stats["by_kind"].get(row["kind"], 0) + 1
+    if err is not None:
+        _fail(conn, stats, row, err, give_up=_permanent(err))
+        return False
+    final, ctype, raw = got
+    try:
+        result = adapter.handle(item, Fetched(final, ctype or "", raw))
+    except Exception as exc:
+        stats["parse_failures"] += 1
+        _fail(conn, stats, row, exc, give_up=row["attempts"] + 1 >= MAX_ATTEMPTS, prefix="parse: ")
+        return False
+    keep_raw_src = adapter.config.get("keep_raw", False) if keep_raw is None else keep_raw
+    try:
+        for doc in result.documents:
+            _, is_new = store_document(conn, doc, source_ids[adapter.name], raw_dir, keep_raw_src)
+            if is_new:
+                stats["new_documents"] += 1
+                stats["documents_by_type"][doc.doc_type] = stats["documents_by_type"].get(doc.doc_type, 0) + 1
+                if doc.item_title:
+                    kept = rules.keep_item(doc.item_title, doc.text or "")[0]
+                    stats["rule_kept" if kept else "rule_dropped"] += 1
+            else:
+                stats["duplicates"] += 1
+    except OSError as exc:
+        _fail(conn, stats, row, exc, give_up=False, prefix="store: ")
+        return False
+    stats["enqueued"] += enqueue(conn, adapter, result.enqueue, parent_url=final)
+    override = getattr(result, "refresh_after_days", None)
+    days = refresh_days if override is None else override
+    conn.execute("UPDATE crawl_queue SET status='done', fetched_at=?, refresh_after=?, last_error=NULL"
+                 " WHERE url=?", (db.now(), _later(days), row["url"]))
+    return True
 
 
 def _fail(conn, stats, row, exc, give_up, prefix=""):

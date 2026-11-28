@@ -84,6 +84,17 @@ class CollectTests(unittest.TestCase):
     def docs(self):
         return {r["url"]: r for r in self.conn.execute("SELECT * FROM raw_documents")}
 
+    def test_concurrent_fetch_same_result_as_sequential(self):
+        seq = self.run_collect()
+        seq_docs, seq_queue = set(self.docs()), {u: r["status"] for u, r in self.queue().items()}
+        self.conn.close()
+        self.conn = db.connect(":memory:")
+        par = self.run_collect(fetch_workers_n=3)
+        self.assertEqual(par["fetch_workers"], 3)
+        self.assertEqual(set(self.docs()), seq_docs)
+        self.assertEqual({u: r["status"] for u, r in self.queue().items()}, seq_queue)
+        self.assertEqual((par["new_documents"], par["fetched"]), (seq["new_documents"], seq["fetched"]))
+
     def test_full_crawl_from_fixtures(self):
         stats = self.run_collect()
         q, d = self.queue(), self.docs()
