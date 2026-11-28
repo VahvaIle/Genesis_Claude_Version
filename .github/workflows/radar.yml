@@ -1,30 +1,39 @@
-name: Municipal project radar
+name: Signal pipeline
 on:
   pull_request:
   push:
     branches: [main]
     paths:
-      - agent.py
-      - helsinki.py
-      - test_agent.py
-      - requirements.txt
-      - .github/workflows/radar.yml
+      - 'agent.py'
+      - 'helsinki.py'
+      - 'genesis/**'
+      - 'prompts/**'
+      - 'config/**'
+      - 'tests/**'
+      - 'test_agent.py'
+      - 'requirements.txt'
+      - '.github/workflows/radar.yml'
   workflow_dispatch:
     inputs:
-      discovery_only:
-        description: Discover documents without AI charges
+      ai:
+        description: Run the AI steps (filter, extract, merge, score) - uses OpenRouter credits
         type: boolean
-        default: true
+        default: false
+      digest:
+        description: Build the weekly digest now
+        type: boolean
+        default: false
       limit:
-        description: Maximum URLs to visit
+        description: Maximum URLs to visit in collect
         type: number
         default: 120
   schedule:
-    - cron: '17 6 * * *'
+    # Daily ~06:00 Helsinki time (04:00 UTC in winter, 05:00 local in summer).
+    - cron: '0 4 * * *'
 permissions:
   contents: read
 concurrency:
-  group: municipal-radar-${{ github.ref }}
+  group: signal-pipeline-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   tests:
@@ -35,51 +44,77 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install -r requirements.txt
-      - run: python -m unittest -v
-  radar:
+      - run: python -m unittest discover -s tests -t . -v
+      - run: python -m unittest -v test_agent
+  pipeline:
     if: github.event_name != 'pull_request'
     needs: tests
     permissions:
       contents: write
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
       - run: pip install -r requirements.txt
-      - name: Discover or extract
-        id: collect
+      - name: Decide mode
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_AI: ${{ inputs.ai }}
+          INPUT_DIGEST: ${{ inputs.digest }}
+          # Scheduled AI runs are enabled by setting the repository variable AI_ENABLED=true.
+          AI_ENABLED: ${{ vars.AI_ENABLED }}
+          HAS_KEY: ${{ secrets.OPENROUTER_API_KEY != '' }}
+        run: |
+          ai=false
+          if [ "$EVENT" = "workflow_dispatch" ] && [ "$INPUT_AI" = "true" ]; then ai=true; fi
+          if [ "$EVENT" = "schedule" ] && [ "$AI_ENABLED" = "true" ]; then ai=true; fi
+          if [ "$ai" = "true" ] && [ "$HAS_KEY" != "true" ]; then
+            echo "::error::AI steps need the OPENROUTER_API_KEY repository secret."; exit 2
+          fi
+          digest=false
+          if [ "$EVENT" = "workflow_dispatch" ] && [ "$INPUT_DIGEST" = "true" ]; then digest=true; fi
+          # Weekly digest on Mondays, after the AI steps.
+          if [ "$EVENT" = "schedule" ] && [ "$ai" = "true" ] && [ "$(date -u +%u)" = "1" ]; then digest=true; fi
+          echo "ai=$ai" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Run pipeline
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           OPENROUTER_MODEL: ${{ vars.OPENROUTER_MODEL }}
-          DISCOVERY_ONLY: ${{ github.event_name != 'workflow_dispatch' || inputs.discovery_only }}
+          OPENROUTER_FAST_MODEL: ${{ vars.OPENROUTER_FAST_MODEL }}
+          DIGEST_TO: ${{ vars.DIGEST_TO }}
+          DIGEST_FROM: ${{ vars.DIGEST_FROM }}
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          SMTP_PORT: ${{ vars.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
           LIMIT: ${{ inputs.limit || 120 }}
+          AI: ${{ steps.mode.outputs.ai }}
+          DIGEST: ${{ steps.mode.outputs.digest }}
         run: |
-          if [ "$DISCOVERY_ONLY" = "true" ]; then
-            python agent.py --city Helsinki --limit "$LIMIT" --discover-only
-          else
-            if [ -z "$OPENROUTER_API_KEY" ]; then
-              echo "::error::AI extraction requires the OPENROUTER_API_KEY repository secret."
-              exit 2
-            fi
-            python agent.py --city Helsinki --limit "$LIMIT"
-            echo "extracted=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Upload report
+          args="--limit $LIMIT"
+          [ "$AI" = "true" ] || args="$args --no-ai"
+          [ "$DIGEST" = "true" ] && args="$args --digest"
+          python -m genesis.pipeline $args
+      - name: Upload outputs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: genesis-report
-          path: output/
-      - name: Persist evidence
-        if: success() && github.ref == 'refs/heads/main' && steps.collect.outputs.extracted == 'true'
+          name: genesis-output
+          path: |
+            output/
+            data/genesis.sqlite
+      - name: Persist database
+        if: success() && github.ref == 'refs/heads/main'
         run: |
-          if [ -f output/projects.json ] && [ -f output/helsinki_frontier.json ]; then
-            git config user.name "genesis-ai[bot]"
-            git config user.email "genesis-ai[bot]@users.noreply.github.com"
-            git add output/projects.json output/processed.json output/report.md output/health.json output/helsinki_frontier.json
-            git diff --cached --quiet || git commit -m "Update municipal project timelines"
-            git push
-          fi
+          git config user.name "genesis-ai[bot]"
+          git config user.email "genesis-ai[bot]@users.noreply.github.com"
+          git add data/genesis.sqlite
+          [ -f output/digest.md ] && git add -f output/digest.md output/digest.html
+          git diff --cached --quiet || git commit -m "Update signal database"
+          git push

@@ -1,0 +1,133 @@
+"""Daily run: collect -> read -> filter -> extract -> merge -> score [-> weekly digest].
+
+Each step is idempotent (works only on rows it has not handled yet), so the run
+can be repeated or resumed after a failure without re-processing old documents.
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import sys
+from pathlib import Path
+
+from . import db as dbmod
+from . import catalogue as catmod
+from .llm import LLM, LLMError
+
+AI_STEPS = ("filter", "extract", "merge", "score")
+ALL_STEPS = ("collect", "read") + AI_STEPS
+
+
+def run(conn, *, steps=ALL_STEPS, limit=120, llm=None, cat=None, get=None,
+        digest=False, digest_since_days=7, out_dir="output", log=print):
+    """Run the requested steps in order. Returns (ok, stats). Stops at a fatal AI error."""
+    from . import collect, read  # imported lazily so a no-AI run needs no AI modules
+    stats, ok = {}, True
+    run_id = conn.execute("INSERT INTO runs(started_at) VALUES (?)", (dbmod.now(),)).lastrowid
+    conn.commit()
+    cat = cat or catmod.load()
+    try:
+        if "collect" in steps:
+            stats["collect"] = collect.run(conn, limit=limit, **({"get": get} if get else {}))
+            conn.commit()
+        if "read" in steps:
+            stats["read"] = read.run(conn)
+            conn.commit()
+        if any(s in steps for s in AI_STEPS):
+            from . import filter as filtermod, extract, merge, score
+            llm = llm or LLM(conn)
+            if "filter" in steps:
+                stats["filter"] = filtermod.run(conn, llm)
+                conn.commit()
+            if "extract" in steps:
+                stats["extract"] = extract.run(conn, llm, cat)
+                conn.commit()
+            if "merge" in steps:
+                stats["merge"] = merge.run(conn, llm)
+                conn.commit()
+            if "score" in steps:
+                stats["score"] = score.run(conn, llm, cat)
+                conn.commit()
+        if digest:
+            stats["digest"] = send_digest(conn, since_days=digest_since_days, out_dir=out_dir, log=log)
+    except LLMError as e:
+        ok = False
+        stats["fatal_error"] = str(e)
+        log(f"AI step stopped: {e}. Check OPENROUTER_API_KEY, credits and model access.")
+    finally:
+        stats["llm_usage"] = llm_usage(conn, since_run=run_id)
+        conn.execute("UPDATE runs SET finished_at=?, ok=?, stats=? WHERE id=?",
+                     (dbmod.now(), int(ok), json.dumps(stats, ensure_ascii=False, default=str), run_id))
+        conn.commit()
+    return ok, stats
+
+
+def send_digest(conn, since_days=7, out_dir="output", log=print):
+    from . import digest
+    since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=since_days)).isoformat(timespec="seconds")
+    result = digest.build(conn, since=since)
+    digest.write(result, out_dir=out_dir)
+    info = {"rows": len(result["rows"]), "written": str(Path(out_dir) / "digest.html")}
+    to = os.getenv("DIGEST_TO", "").strip()
+    if to:
+        info["email"] = digest.send_email(result, to)
+    hook = os.getenv("SLACK_WEBHOOK_URL", "").strip()
+    if hook:
+        info["slack"] = digest.send_slack(result, hook)
+    if to or hook:
+        delivered = (info.get("email") or {}).get("sent") or (info.get("slack") or {}).get("sent")
+        if delivered:
+            digest.mark_sent(conn, [r["id"] for r in result["rows"]])
+        conn.commit()
+    log(f"Digest: {info['rows']} projects -> {info['written']}")
+    return info
+
+
+def llm_usage(conn, since_run=None):
+    """Per-step LLM call counts, tokens and cost for this run (spec: measure real token cost)."""
+    started = None
+    if since_run is not None:
+        row = conn.execute("SELECT started_at FROM runs WHERE id=?", (since_run,)).fetchone()
+        started = row["started_at"] if row else None
+    rows = conn.execute(
+        "SELECT step, model, COUNT(*) calls, SUM(1-ok) failed, SUM(COALESCE(input_tokens,0)) input_tokens,"
+        " SUM(COALESCE(output_tokens,0)) output_tokens, ROUND(SUM(COALESCE(cost_usd,0)),4) cost_usd"
+        " FROM llm_calls WHERE (? IS NULL OR created_at >= ?) GROUP BY step, model ORDER BY step",
+        (started, started)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description="Genesis AI daily signal pipeline (Helsinki v1)")
+    p.add_argument("--db", default=os.getenv("GENESIS_DB", str(dbmod.DEFAULT_DB)))
+    p.add_argument("--limit", type=int, default=120, help="max URLs to visit in collect")
+    p.add_argument("--no-ai", action="store_true", help="only collect + read (no OpenRouter charges)")
+    p.add_argument("--steps", help="comma-separated subset of: " + ",".join(ALL_STEPS))
+    p.add_argument("--digest", action="store_true", help="build (and send, if configured) the weekly digest")
+    p.add_argument("--digest-only", action="store_true", help="only build/send the digest")
+    p.add_argument("--out", default="output")
+    a = p.parse_args(argv)
+
+    steps = ALL_STEPS
+    if a.steps:
+        steps = tuple(s.strip() for s in a.steps.split(",") if s.strip())
+        unknown = set(steps) - set(ALL_STEPS)
+        if unknown:
+            p.error(f"unknown steps: {', '.join(sorted(unknown))}")
+    if a.no_ai:
+        steps = tuple(s for s in steps if s not in AI_STEPS)
+    if a.digest_only:
+        steps = ()
+
+    conn = dbmod.connect(a.db)
+    ok, stats = run(conn, steps=steps, limit=a.limit, digest=a.digest or a.digest_only, out_dir=a.out)
+    print(json.dumps(stats, ensure_ascii=False, indent=2, default=str))
+    coll = stats.get("collect") or {}
+    if "collect" in steps and coll.get("errors") and not coll.get("new_documents") and not coll.get("duplicates"):
+        print("Coverage gate failed: collect produced no documents.")
+        return 2
+    return 0 if ok else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
