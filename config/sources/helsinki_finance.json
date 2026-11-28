@@ -1,0 +1,14 @@
+{
+  "adapter": "helsinki_finance",
+  "org": "City of Helsinki",
+  "years": [2023, 2024, 2025, 2026, 2027],
+  "include_proposals": true,
+  "include_financial_statements": true,
+  "financial_statement_years": [2023, 2024, 2025],
+  "seed_pages": [
+    "https://www.hel.fi/fi/paatoksenteko-ja-hallinto/strategia-ja-talous/talousarvio",
+    "https://www.hel.fi/fi/paatoksenteko-ja-hallinto/strategia-ja-talous/talous/talouden-julkaisut"
+  ],
+  "refresh_after_days": 7,
+  "_notes": "Budget books (talousarvio ja taloussuunnitelma) carry the investment programme as appendices: Liite 3 Investointiohjelma (10 y), Liite 4 Talonrakennushankkeiden rakentamisohjelma (10 y), Liite 5-9 esirakentaminen / kadut / puistot / projektialueet / kaupunkiuudistus (3 y), Liite 10 vuokra- ja osakekohteet, Liite 11 HKL, Liite 12 Kaupunkiliikenne Oy, plus the sosiaali-, terveys- ja pelastustoimi appendices. PDFs live under https://www.hel.fi/static/... Summaries (tiivistelmä), instructions (raami, noudattamisohjeet), presentation slides and community reports are skipped."
+}
