@@ -165,13 +165,27 @@ class HelsinkiAhjo(Adapter):
             return 1
         return None
 
+    # Queue priority: newest year first, then depth-first (attachment > item > meeting > archive),
+    # so every bounded run turns into stored documents right away and the backfill works
+    # backwards in time. Lower = sooner.
+    KIND_RANK = {"attachment": 1, "item": 2, "history": 4, "meeting": 6, "archive": 8}
+
+    def prio(self, kind, when=None):
+        year = None
+        if isinstance(when, int):
+            year = when
+        elif isinstance(when, str) and re.match(r"(19|20)\d{2}", when):
+            year = int(when[:4])
+        age = max(0, self.today.year - year) if year else 1
+        return age * 100 + self.KIND_RANK[kind]
+
     def seeds(self):
         out = []
         for year in self.years:
             for b in self.bodies:
                 out.append(QueueItem(self.archive_url(b["slug"], year), "archive",
                                      {"body": b.get("name") or b["slug"], "slug": b["slug"], "year": year, "page": 0},
-                                     priority=10, refresh_after_days=self.archive_refresh(year, 0)))
+                                     priority=self.prio("archive", year), refresh_after_days=self.archive_refresh(year, 0)))
         return out
 
     # --- dispatch ----------------------------------------------------------------
@@ -217,14 +231,14 @@ class HelsinkiAhjo(Adapter):
                 href, "meeting",
                 {"body": body, "slug": slug, "meeting": f"{num.group(1)}/{num.group(2)}" if num else label,
                  "meeting_label": label, "meeting_date": date, "minutes": not is_agenda},
-                priority=20, refresh_after_days=2 if is_agenda else None))
+                priority=self.prio("meeting", date or year), refresh_after_days=2 if is_agenda else None))
         count = soup.select_one(".content-list-with-count__count")
         total = int(re.search(r"\d+", count.get_text()).group(0)) if count and re.search(r"\d+", count.get_text()) else None
         more = (page + 1) * PAGE_SIZE < total if total is not None else len(meetings) >= PAGE_SIZE
         if more and meetings:
             res.enqueue.append(QueueItem(self.archive_url(slug, year, page + 1), "archive",
                                          {"body": body, "slug": slug, "year": year, "page": page + 1},
-                                         priority=10, refresh_after_days=self.archive_refresh(year, page + 1)))
+                                         priority=self.prio("archive", year), refresh_after_days=self.archive_refresh(year, page + 1)))
         res.refresh_after_days = self.archive_refresh(year, page) or 0
         res.note = f"{len(meetings)} meetings" + (f" of {total}" if total is not None else "")
         return res
@@ -254,7 +268,7 @@ class HelsinkiAhjo(Adapter):
             res.enqueue.append(QueueItem(href, "item", {
                 "body": meta.get("body"), "meeting": meta.get("meeting") or title, "meeting_date": date,
                 "item_no": im.group("no") if im else None, "section": im.group("para") if im else None,
-                "item_title": subject, "case_id": case_id_from_url(href)}, priority=30))
+                "item_title": subject, "case_id": case_id_from_url(href)}, priority=self.prio("item", date)))
         # "Pöytäkirja" (minutes, final) | "Esityslista" (agenda) | "Päätöstiedote" (decision bulletin).
         prefix = _one_line(main.select_one(".minutes__header-prefix"))
         if prefix:
@@ -400,7 +414,7 @@ class HelsinkiAhjo(Adapter):
                 if wanted:
                     res.enqueue.append(QueueItem(a["url"], "attachment", {
                         "label": a["label"], "case_id": doc.case_id, "parent": fetched.url, "body": body,
-                        "meeting_date": meeting_date, "item_title": doc.item_title, "reason": why}, priority=60))
+                        "meeting_date": meeting_date, "item_title": doc.item_title, "reason": why}, priority=self.prio("attachment", meeting_date)))
         if self.follow_history:
             for h in p["history"]:
                 if not h["url"] or h["url"] == fetched.url or not ITEM_PATH.match(urlsplit(h["url"]).path):
@@ -410,7 +424,7 @@ class HelsinkiAhjo(Adapter):
                 if not covered:
                     res.enqueue.append(QueueItem(h["url"], "item", {
                         "body": h["body"], "meeting": h["meeting"], "meeting_date": h["date"],
-                        "case_id": doc.case_id, "from_history": True}, priority=40))
+                        "case_id": doc.case_id, "from_history": True}, priority=self.prio("history", h.get("date"))))
         return res
 
     # --- attachment --------------------------------------------------------------

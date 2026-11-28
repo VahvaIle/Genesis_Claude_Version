@@ -90,7 +90,10 @@ class CollectTests(unittest.TestCase):
         # archive -> meetings -> items -> attachments, all in one run by priority.
         self.assertEqual(stats["by_kind"]["archive"], 2)
         self.assertEqual(stats["by_kind"]["meeting"], 3)
-        self.assertEqual(self.calls[:2], [ARCHIVE0, ARCHIVE1])
+        self.assertEqual(self.calls[0], ARCHIVE0)
+        # Depth-first: the first meeting is fetched before the next archive page.
+        self.assertRegex(self.calls[1], r"/asiakirjat/\d{11}$")
+        self.assertLess(self.calls.index(ITEM), self.calls.index(ARCHIVE1))
         self.assertLess(self.calls.index(ITEM), self.calls.index(PLAN1))
         self.assertEqual(stats["backlog"]["total_pending"], 0)
         self.assertEqual(stats["documents_by_type"], {"decision": 2, "agenda": 1, "attachment": 3})
@@ -124,7 +127,7 @@ class CollectTests(unittest.TestCase):
         self.assertFalse(any("9AE49239" in u or "AB3A04DA" in u for u in self.calls))
         # Missing pages (404) are given up at once; history links of other bodies were enqueued.
         self.assertEqual((q[GONE]["status"], q[GONE]["attempts"]), ("error", collect.MAX_ATTEMPTS))
-        hist = [r for r in q.values() if r["kind"] == "item" and r["priority"] == 40]
+        hist = [r for r in q.values() if r["kind"] == "item" and r["priority"] % 100 == 4]
         self.assertGreaterEqual(len(hist), 4)
         self.assertGreater(stats["gave_up"], 0)
         self.assertEqual(stats["error_count"], len([r for r in q.values() if r["status"] == "error"]))
@@ -237,7 +240,7 @@ class CollectTests(unittest.TestCase):
     def test_backlog(self):
         self.run_collect(limit=2)
         b = collect.backlog(self.conn)
-        self.assertEqual(b["done"]["archive"], 2)
+        self.assertEqual((b["done"]["archive"], b["done"]["meeting"]), (1, 1))   # depth-first
         self.assertEqual(b["total_pending"], sum(b["pending"].values()))
 
 

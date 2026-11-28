@@ -81,7 +81,7 @@ class MeetingTests(unittest.TestCase):
         res = a.handle({"kind": "meeting", "url": MINUTES, "meta": {"body": "Kaupunginhallitus", "minutes": True}},
                        page("meeting_minutes.html", MINUTES))
         self.assertEqual(len(res.enqueue), 6)
-        self.assertTrue(all(q.kind == "item" and q.priority == 30 for q in res.enqueue))
+        self.assertTrue(all(q.kind == "item" and q.priority % 100 == 2 for q in res.enqueue))
         first = res.enqueue[0]
         self.assertEqual(first.url, FORMAL)
         self.assertIsNone(first.meta["case_id"])                         # formal item without a case
@@ -153,11 +153,11 @@ class ItemTests(unittest.TestCase):
         self.assertTrue(all(q.url.startswith("https://ahjojulkaisu.hel.fi/") for q in att))
         self.assertEqual(att[0].meta["label"], "1. Hankesuunnitelma Kankarepuiston lisätilat_korjattu 13.10.2026")
         self.assertEqual((att[0].meta["case_id"], att[0].meta["parent"]), ("HEL 2026-006394", ITEM))
-        self.assertTrue(all(q.priority == 60 for q in att))
+        self.assertTrue(all(q.priority % 100 == 1 for q in att))          # attachments first (depth-first)
         # History: the jaosto is not configured -> its 4 handlings are enqueued; KH handlings are covered.
         hist = [q for q in res.enqueue if q.kind == "item"]
         self.assertEqual(len(hist), 4)
-        self.assertTrue(all(q.priority == 40 and q.meta["from_history"] for q in hist))
+        self.assertTrue(all(q.priority % 100 == 4 and q.meta["from_history"] for q in hist))
         self.assertTrue(all(q.meta["body"].startswith("Kaupunkiympäristölautakunnan") for q in hist))
 
     def test_history_of_configured_body_not_enqueued(self):

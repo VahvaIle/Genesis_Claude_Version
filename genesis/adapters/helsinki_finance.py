@@ -138,7 +138,7 @@ class HelsinkiFinance(Adapter):
 
     def seeds(self):
         days = self.config.get("refresh_after_days", 7)
-        return [QueueItem(url=u, kind="finance", meta={"role": "listing"}, priority=35, refresh_after_days=days)
+        return [QueueItem(url=u, kind="finance", meta={"role": "listing"}, priority=3, refresh_after_days=days)
                 for u in self.config.get("seed_pages") or DEFAULT_SEEDS]
 
     def handle(self, item, fetched):
@@ -159,7 +159,7 @@ class HelsinkiFinance(Adapter):
                 continue
             seen.add(url)
             cat, year = hit
-            enqueue.append(QueueItem(url=url, kind="finance", priority=36 if cat != "financial_statements" else 45,
+            enqueue.append(QueueItem(url=url, kind="finance", priority=3 if cat != "financial_statements" else 150,
                                      meta={"role": "pdf", "category": cat, "year": year, "label": label}))
         return HandleResult(enqueue=enqueue, note=f"{len(enqueue)} finance PDFs")
 
