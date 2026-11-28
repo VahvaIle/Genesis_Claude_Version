@@ -1,6 +1,14 @@
 name: Municipal project radar
 on:
   pull_request:
+  push:
+    branches: [main]
+    paths:
+      - agent.py
+      - helsinki.py
+      - test_agent.py
+      - requirements.txt
+      - .github/workflows/radar.yml
   workflow_dispatch:
     inputs:
       discovery_only:
@@ -42,15 +50,21 @@ jobs:
           python-version: '3.11'
       - run: pip install -r requirements.txt
       - name: Discover or extract
+        id: collect
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          DISCOVERY_ONLY: ${{ inputs.discovery_only }}
+          DISCOVERY_ONLY: ${{ github.event_name != 'workflow_dispatch' || inputs.discovery_only }}
           LIMIT: ${{ inputs.limit || 120 }}
         run: |
-          if [ "$DISCOVERY_ONLY" = "true" ] || [ -z "$OPENAI_API_KEY" ]; then
+          if [ "$DISCOVERY_ONLY" = "true" ]; then
             python agent.py --city Helsinki --limit "$LIMIT" --discover-only
           else
+            if [ -z "$OPENAI_API_KEY" ]; then
+              echo "::error::AI extraction requires the OPENAI_API_KEY repository secret."
+              exit 2
+            fi
             python agent.py --city Helsinki --limit "$LIMIT"
+            echo "extracted=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Upload report
         if: always()
@@ -59,9 +73,9 @@ jobs:
           name: genesis-report
           path: output/
       - name: Persist evidence
-        if: success() && github.ref == 'refs/heads/main'
+        if: success() && github.ref == 'refs/heads/main' && steps.collect.outputs.extracted == 'true'
         run: |
-          if [ -f output/projects.json ] && [ -f output/helsinki_frontier.json ] && [ "${{ inputs.discovery_only }}" != "true" ]; then
+          if [ -f output/projects.json ] && [ -f output/helsinki_frontier.json ]; then
             git config user.name "genesis-ai[bot]"
             git config user.email "genesis-ai[bot]@users.noreply.github.com"
             git add output/projects.json output/processed.json output/report.md output/health.json output/helsinki_frontier.json

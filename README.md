@@ -31,7 +31,7 @@ Use --reset-crawl to start the discovery frontier again. The default limit is 12
 - output/health.json: source types, visited and pending URLs, errors and empty documents.
 
 ## GitHub Actions
-Run the workflow manually in discovery-only mode first. Set OPENAI_API_KEY in repository Actions secrets for extraction. Scheduled runs are daily; they call the model only when the key is available. Tests run on pull requests without AI credentials. A successful main-branch extraction persists evidence and the crawl checkpoint. Reports are available as workflow artifacts.
+Run the workflow manually in discovery-only mode first. Set OPENAI_API_KEY in repository Actions secrets for extraction. Scheduled runs are daily in discovery-only validation mode; changes to source code on main also trigger a free discovery run. AI extraction is opt-in via manual workflow dispatch with discovery_only=false and requires the API key. Scheduled extraction should be enabled only after validation. Tests run on pull requests without AI credentials. A successful main-branch extraction persists evidence and the crawl checkpoint. Reports are available as workflow artifacts.
 
 ## Evidence and known limitations
 Quotes must occur in the supplied document text; this does not prove that the interpretation or numeric conversion is correct. Missing values remain null. Annual allocations, preliminary estimates and approved ceilings are distinct. Proposed future meeting decisions are not treated as actual approvals. Check the original source before use.
