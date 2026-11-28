@@ -1,39 +1,76 @@
-# Genesis AI — Helsinki future project intelligence
+# Genesis — public-sector project intelligence
 
-Discover identifiable municipal projects from official city portals, across all sectors and budgets, before or during implementation. No HILMA, TED, external procurement feeds or web search providers. Helsinki is the default MVP; the older city adapters remain available via an explicit --city option.
+Finds future Finnish public-sector projects **before they are tendered**, so clients can engage
+early (pre-procurement market dialogue). Helsinki is the MVP; the architecture is built to add
+Espoo, Vantaa, all municipalities, wellbeing services counties and the wider public sector.
 
-## Source routes
-- Helsinki decision portal, board and council document archives, committee/board directory and meeting calendar.
-- Helsinki budget and financial publication archives (including investment programmes).
-- City plans, construction/project pages and linked municipal news.
-- Individual case histories and official linked PDFs.
+The system reads official decision documents (minutes, agendas, decisions, project plans, budget
+books and investment programmes), extracts project signals with evidence quotes, consolidates them
+into one record per real project with its decision history, and computes per-opportunity
+**engagement windows** (Act now / Monitor / Late opportunity / Too late).
 
-The crawler prioritizes Finnish project/planning signals but does not reject individual decisions or financial attachments merely because a keyword is missing. The allowlist rejects third-party hosts and non-HTTPS URLs.
+## How it works
 
-## Run locally
-Python 3.11+:
-```sh
-pip install -r requirements.txt
-python -m unittest -v
-python agent.py --discover-only --limit 120
-# Set OPENROUTER_API_KEY in your environment, then:
-python agent.py --limit 120
+```
+collect ─► read ─► filter ─► extract ─► merge ─► score ─► engage ─► digest / dashboard
+ (code)   (code)  rules →    smart     case ID   rules    rules      weekly email,
+                  keyword →  model     first,    + note   (no AI)    Streamlit,
+                  fast model           then AI                       evaluation
 ```
 
-Use --reset-crawl to start the discovery frontier again. The default limit is 120 URLs per run; there is no project-budget or project-category filter. OPENROUTER_MODEL defaults to openai/gpt-4.1-mini (OpenRouter model ID). All inference is billed through OpenRouter, not a direct OpenAI account. Set OPENROUTER_MODEL as a repository Actions variable to change models. No API key is needed for discovery-only runs. Authentication, credit and model-access failures are surfaced without printing credentials.
+| Step | What | AI? |
+|---|---|---|
+| collect | Queue-driven crawl of source adapters (`config/sources/*.json`). Helsinki decisions portal: every meeting of the configured bodies, 2023 → now; budget books with investment programmes. Never re-fetches identical content. | no |
+| read | Text extraction, one chunk per agenda item; table-aware chunks for investment programmes. | no |
+| filter | Title rules → keyword gate → cheap model. Most text stops here. | cheap |
+| extract | Project card per future project: stage, lifecycle, timeline (stated vs estimated), budget, stakeholders, exact evidence quotes (verified against the source). | smart |
+| merge | Same case ID (diaarinumero) → same project, no AI; otherwise similarity + cheap-model check. Full decision timeline per project. | cheap, rarely |
+| score | Deterministic relevance score; short sales note for active projects. | smart, few |
+| engage | Milestones, lead time, engagement window and classification per opportunity, with reasoning, evidence and confidence. | no |
 
-## Output
-- output/Helsinki-discovery.json: candidate document URLs without AI calls.
-- output/projects.json: append-only extracted evidence grouped by normalized city/project name in the report.
-- output/report.md: project histories, budget types, dates, source links, quotes and source health.
-- output/processed.json: document content hashes (new extraction version uses a v2 prefix).
-- output/helsinki_frontier.json: continuation queue and last checked dates. Roots are refreshed every run; discovered URLs are eligible for refresh after 14 days when linked again. Discovery-only does not advance this extraction checkpoint.
-- output/health.json: source types, visited and pending URLs, errors and empty documents.
+Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/EVALUATION.md](docs/EVALUATION.md),
+[docs/ENGAGEMENT.md](docs/ENGAGEMENT.md).
+
+## Run locally
+
+```sh
+python -m venv .venv && .venv/bin/pip install -r requirements.txt   # Windows: .venv\Scripts\...
+python -m unittest discover -s tests -t .
+python -m genesis.pipeline --no-ai --limit 200        # collect + read only, free
+export OPENROUTER_API_KEY=...                         # then the full pipeline:
+python -m genesis.pipeline --limit 200 --digest
+python -m genesis.evaluate --db data/genesis.sqlite    # add --no-judge to skip AI judging
+streamlit run dashboard.py                             # pip install -r requirements-dashboard.txt
+```
+
+Models (OpenRouter): `OPENROUTER_FAST_MODEL` (default `openai/gpt-4.1-nano`),
+`OPENROUTER_MODEL` (default `openai/gpt-4.1-mini`), `OPENROUTER_JUDGE_MODEL` (evaluation,
+default `openai/gpt-4.1`). Concurrency: `GENESIS_LLM_WORKERS` (default 8).
 
 ## GitHub Actions
-Run the workflow manually in discovery-only mode first. Set OPENROUTER_API_KEY in repository Actions secrets for extraction. Scheduled runs are daily in discovery-only validation mode; changes to source code on main also trigger a free discovery run. AI extraction is opt-in via manual workflow dispatch with discovery_only=false and requires the API key. Scheduled extraction should be enabled only after validation. Tests run on pull requests without AI credentials. A successful main-branch extraction persists evidence and the crawl checkpoint. Reports are available as workflow artifacts.
 
-## Evidence and known limitations
-Quotes must occur in the supplied document text; this does not prove that the interpretation or numeric conversion is correct. Missing values remain null. Annual allocations, preliminary estimates and approved ceilings are distinct. Proposed future meeting decisions are not treated as actual approvals. Check the original source before use.
+`.github/workflows/radar.yml` runs daily at ~06:00 Helsinki time and on demand.
+- Collection runs every day for free; AI steps run when dispatched with `ai=true`, or daily once the
+  repository variable `AI_ENABLED=true` is set. Requires the `OPENROUTER_API_KEY` secret.
+- The SQLite database is kept as a release asset (`data-<branch>`), restored at the start and saved
+  at the end of every run; each step resumes where it stopped.
+- Weekly digest on Mondays (email via `DIGEST_TO`/`SMTP_*`, Slack via `SLACK_WEBHOOK_URL`).
+- Every run writes a deterministic evaluation report; `evaluate=true` adds judged samples.
 
-This is a bounded Helsinki MVP, not proof of complete coverage or a three-year backfill. The city project catalogue has JavaScript-only components; this version follows server-rendered links and official attachments and does not render JavaScript, query map layers, or OCR scanned PDFs. Project-specific investigation uses linked case histories; independent free-text search and alias matching are not yet implemented. Project grouping remains conservative exact normalized names, so aliases may split records. Large budget PDF extraction can incur model costs. Use official public sources only and avoid unnecessary personal information. Tests are synthetic; run live discovery and review coverage before relying on the output.
+## Adding a new organisation
+
+Same portal system → add a JSON file in `config/sources/` for the existing adapter.
+New portal system → add one module in `genesis/adapters/` implementing `Adapter.seeds()` and
+`Adapter.handle()` (see `genesis/adapters/base.py`); it registers itself automatically.
+
+## Configuration to fill in
+
+`config/services.json` is a **placeholder** service catalogue. Scoring, sales notes and engagement
+windows depend on it: replace it with the real services, keywords, references and lead times.
+
+## Known limitations
+
+See the evaluation report (`output/evaluation/report.md`) for measured accuracy, coverage, cost and
+speed, and the limitation sections in the docs. Officials' individual decisions
+(viranhaltijapäätökset), JavaScript-only project catalogue pages and OCR of scanned PDFs are not
+yet covered.
