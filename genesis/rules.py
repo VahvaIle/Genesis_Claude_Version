@@ -50,7 +50,10 @@ INITIATIVE = r"aloite|aloitteen|toivomusponsi|motion"
 DROP = [
     ("meeting_formality", r"laillisuu|päätösvaltaisuu|pöytäkirjan tarkast|pöytäkirjantarkast|kokouksen avaa|"
                           r"esityslistan hyväksy|kokousaikataulu|kokousajankoh|kokousten ajankoh|ilmoitusasiat|"
-                          r"kokouksen järjestäytymi|sidonnaisuusilmoitu|laglighet|beslutför|protokolljuster"),
+                          r"kokouksen järjestäytymi|sidonnaisuusilmoitu|laglighet|beslutför|protokolljuster|"
+                          # Seen on real Helsinki council agendas (2026-11): procedural items with no content.
+                          r"^kyselytunti$|kokouksessa jätetyt aloitteet|kuntalaisaloitteet ja nuorten aloitteet|"
+                          r"tuloveroprosent|kiinteistöveroprosent"),
     ("election_appointment", r"\bvalinta\b|\bvalinnat\b|valitseminen|nimeämi|nimittämi|\beron\b|\bero\b|"
                              r"eroamin|luottamustoimesta|jäsenen ja varajäsenen|varajäsenen|puheenjohtajan|"
                              r"yhtiökokousedusta|edustajien|\bval av\b|befrielse från"),
