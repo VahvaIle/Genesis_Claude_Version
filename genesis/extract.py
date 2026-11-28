@@ -41,6 +41,7 @@ import re
 
 from . import catalogue as catmod
 from . import db as dbmod
+from .filter import PRIORITY_ORDER
 from .parallel import run_calls
 from .signals import validate_signal
 
@@ -165,7 +166,7 @@ SQL = (
     " FROM document_chunks c JOIN raw_documents d ON d.id = c.document_id"
     " LEFT JOIN raw_documents p ON p.id = d.attachment_of"
     " WHERE c.filtered_at IS NOT NULL AND c.extracted_at IS NULL"
-    " AND json_extract(c.filter_result, '$.relevant') = 1 ORDER BY c.id"
+    " AND json_extract(c.filter_result, '$.relevant') = 1 ORDER BY " + PRIORITY_ORDER
 )
 
 

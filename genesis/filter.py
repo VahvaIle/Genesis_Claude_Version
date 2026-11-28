@@ -31,6 +31,16 @@ import re
 from . import db as dbmod
 from .parallel import run_calls
 
+# --- processing order -------------------------------------------------------
+# When the AI budget per run is capped (--ai-limit), the richest documents go first:
+# investment programmes and budget books (project rows with costs and years), then
+# decisions and agendas, then attachments; newest first within each group. Shared with
+# genesis/extract.py. `d` is the chunk's document, `p` its parent item page (attachments).
+PRIORITY_ORDER = (
+    "CASE COALESCE(d.doc_type, '') WHEN 'investment_programme' THEN 0 WHEN 'budget' THEN 1"
+    " WHEN 'decision' THEN 2 WHEN 'agenda' THEN 2 WHEN 'meeting_minutes' THEN 2 ELSE 3 END,"
+    " COALESCE(d.meeting_date, p.meeting_date, d.published_at, '') DESC, c.id")
+
 # --- keyword gate -----------------------------------------------------------
 # Lower-case stems, matched case-insensitively anywhere in the text.
 KEYWORDS = [
@@ -157,7 +167,7 @@ def run(conn, llm, limit=None, workers=None):
         " p.case_id AS parent_case_id, p.body AS parent_body, p.rule_result AS parent_rule_result"
         " FROM document_chunks c JOIN raw_documents d ON d.id = c.document_id"
         " LEFT JOIN raw_documents p ON p.id = d.attachment_of"
-        " WHERE c.filtered_at IS NULL ORDER BY c.id"
+        " WHERE c.filtered_at IS NULL ORDER BY " + PRIORITY_ORDER
     ).fetchall()
     pending = [0]
 

@@ -86,6 +86,12 @@ fix rules / keywords / the filter prompt. The **population-weighted miss rate** 
 miss rate × its share of all discarded units) estimates the miss rate of a uniform 50-chunk
 spot check: `expected_misses_per_50 = 50 × weighted rate`, compared with the spec's ≤2.
 
+The miss judge also sees the five most similar projects the system already holds and says
+whether the missed project is one of them. Such a miss is listed as **CAPTURED** (e.g. a
+council initiative dropped from a routing list but extracted from its own agenda item later):
+it costs no coverage, so the acceptance criterion counts only uncaptured misses; the rate
+including captured misses is reported next to it.
+
 ### 4. Merge quality (judge)
 - **Over-merge** — random projects with ≥2 signals: "do all these records describe the same
   real project?" Rate = projects judged *not* same / judged; offending record ids are listed.
@@ -150,6 +156,35 @@ The judge is an estimate; sales verdicts are ground truth. Over time:
    must not increase the `wrong` rate.
 5. Missed projects reported by sales (a tender we never saw) are the best recall ground truth:
    add them as reference rows (like investment-programme rows) and track coverage.
+
+## Measured results
+
+### Run 1 — 2026-11-28 (CI run 46184653329, first real AI sample)
+1 578 documents (Helsinki, 2026 decisions first), 5 280 chunks; AI capped at 200 chunks.
+Judge: openai/gpt-4.1, 50-unit samples.
+
+| Metric | Result | Target |
+|---|---|---|
+| Evidence quotes verbatim in source | 100 % (169/169) | 100 % |
+| Precision (real future project) | 88 % (44/50, CI 76–94 %) | ≥ 70 % |
+| Stage / lifecycle / budget correct | 94 % / 96 % / 100 % | — |
+| Filter misses per 50 discarded | 4.8 (fast model 18 %, rules 8 %, keyword 3 %) | ≤ 2 |
+| Over-merge / under-merge | 7 % / 8 % | — |
+| Coverage of budget-book programme rows | 9 % (72/804) — backfill of earlier years not done yet | — |
+| Pipeline LLM cost | $0.29 total, $0.0002 per document, $0.005 per project | — |
+| Collect speed | ~1 600 documents / hour (polite 0.4 s delay, PDFs) | — |
+
+Fixed after run 1:
+- Most "misses" from rules were projects already captured from another document
+  (initiatives routed in lists, implementation notices of council decisions); the
+  evaluation now separates captured from uncaptured misses.
+- The fast model dropped zoning changes and initiative answers announcing planned work:
+  filter prompt v4 names both; chunks rejected under v3 are re-screened.
+- The precision and miss judges disagreed on bare council initiatives; both now count an
+  initiative only when it names a specific procurable piece of work.
+- Engagement anchored estimates on dates that were already past when stated ("planning
+  started in 2019" in a 2026 decision), making windows look "late": such dates are now
+  history, and system estimates never precede the latest evidence of an active project.
 
 ## Limitations
 - Judge ≠ truth: a stronger model can still be wrong, and it only sees ≤4k characters around the

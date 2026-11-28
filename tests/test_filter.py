@@ -100,6 +100,14 @@ class FilterRunTest(unittest.TestCase):
         self.assertTrue(json.loads(chunk(self.conn, b)["filter_result"])["relevant"])
         self.assertEqual(chunk(self.conn, a)["filter_prompt_version"], "filter-v0")
 
+    def test_capped_run_screens_investment_programme_first(self):
+        add_chunk(self.conn, PROJECT_FI, doc_type="attachment", seq=1)
+        add_chunk(self.conn, PROJECT_FI + " 2", doc_type="decision", seq=2)
+        prog = add_chunk(self.conn, "Investointiohjelma: Pasilan koulu 12 milj. euroa 2028", doc_type="investment_programme", seq=3)
+        stats = flt.run(self.conn, FakeLLM(self.conn, lambda n, v: {"relevant": True, "reason": "x"}), limit=1)
+        self.assertEqual(stats["llm_calls"], 1)
+        self.assertIsNotNone(chunk(self.conn, prog)["filtered_at"])
+
     def test_non_bool_relevant_treated_as_true(self):
         cid = add_chunk(self.conn, PROJECT_FI)
         stats = flt.run(self.conn, FakeLLM(self.conn, lambda n, v: {"relevant": "maybe"}))
