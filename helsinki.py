@@ -2,7 +2,7 @@
 import datetime as dt
 import re
 from collections import deque
-from urllib.parse import urlsplit, parse_qs
+from urllib.parse import urlsplit, unquote
 
 DECISIONS = "https://paatokset.hel.fi/fi"
 CITY = "https://www.hel.fi/fi"
@@ -14,6 +14,8 @@ SOURCES = [
     DECISIONS + "/paattajat/lautakunnat-ja-johtokunnat",
     DECISIONS + "/paattajat/kaupunginvaltuusto/asiakirjat",
     DECISIONS + "/paattajat/kaupunginhallitus/asiakirjat",
+    DECISIONS + "/paattajat/kaupunginhallituksen-elinkeinojaosto/asiakirjat",
+    DECISIONS + "/paattajat/sosiaali-terveys-ja-pelastuslautakunta/asiakirjat",
     DECISIONS + "/kokouskalenteri",
     DECISIONS,
     URBAN + "/suunnitelmat-ja-rakennushankkeet",
@@ -32,50 +34,75 @@ SIGNALS = re.compile(
 )
 
 def route(url, label=""):
-    """Return a known municipal source type, or None for unrelated navigation."""
+    """Classify specific portal routes, not generic navigation."""
     p = urlsplit(url)
-    path = p.path.rstrip("/")
+    path = unquote(p.path).rstrip("/")
     if p.scheme != "https":
         return None
     if p.hostname == "ahjojulkaisu.hel.fi":
-        return "attachment"
-    if p.hostname == "paatokset.hel.fi" and path.startswith("/fi"):
+        return "attachment" if path.lower().endswith(".pdf") else None
+    if p.hostname == "paatokset.hel.fi" and (path == "/fi" or path.startswith("/fi/")):
         if re.search(r"/asia/|/paatos/|/decision/", path):
             return "decision"
-        if path == "/fi" or path == "/fi/kokouskalenteri":
+        if path.lower().endswith(".pdf") or re.search(r"/liite/|/attachment/",path):
+            return "attachment"
+        if path in {"/fi", "/fi/kokouskalenteri"}:
             return "index"
         if path.startswith("/fi/paattajat"):
             if re.search(r"/asiakirjat/[^/]+", path):
                 return "meeting"
+            if path.endswith("/asiakirjat"):
+                return "archive"
             return "index"
         if path.startswith(("/fi/kuulutukset", "/fi/viranhaltijat")):
             return "index"
-        if re.search(r"\.pdf$|/liite/|/attachment/", path, re.I):
-            return "attachment"
     if p.hostname in {"www.hel.fi", "hel.fi"}:
-        if path.lower().endswith(".pdf") or path.startswith("/static/"):
-            return "attachment" if re.search(r"\.pdf$", path, re.I) else None
+        if path.lower().endswith(".pdf"):
+            # Exclude old annual accounts and summaries, not old project documents.
+            if re.search(r"tilinp[äa][äa]t[oö]s|pks-raportti|yhteisoraportti|talousarvio.*tiivistelma|tae.*tiivistelma",path,re.I):
+                return None
+            return "attachment"
         if path.startswith("/fi/uutiset/"):
             return "news" if SIGNALS.search(label + " " + path) else None
-        if path.startswith(urlsplit(FINANCE).path) and re.search(
-            r"talousarvio|talouden-julkaisut|investoin|strategia|suunnitel", path
-        ):
-            return "finance"
+        finance_prefix=urlsplit(FINANCE).path
+        if path.startswith(finance_prefix):
+            suffix=path[len(finance_prefix):]
+            if re.search(r"talousarvio|talouden-julkaisut|talouden-suunnittelu|investoin|taloussuunnitel",suffix):
+                return "finance"
+            return None
         if path.startswith(urlsplit(URBAN).path):
             return "project" if SIGNALS.search(label + " " + path) else None
     return None
 
+def lane(url):
+    p=urlsplit(url)
+    if p.hostname in {"paatokset.hel.fi","ahjojulkaisu.hel.fi"}:
+        return "decision"
+    if route(url)=="finance" or re.search(r"talousarvio|/kanslia/julkaisut/|investointiohjelma",p.path,re.I):
+        return "finance"
+    return "project"
+
+def priority(url, label=""):
+    kind=route(url,label)
+    if kind=="decision":
+        return 0 if SIGNALS.search(label) else 1
+    if kind=="meeting": return 2
+    if kind=="archive": return 3
+    if kind=="attachment" and lane(url)=="decision": return 2
+    if kind=="attachment":
+        year=re.search(r"20\d{2}",urlsplit(url).path)
+        # Newer budgets first; retain older documents for later work.
+        return 4 if year and int(year.group())>=dt.date.today().year-1 else 7
+    if kind=="finance": return 5
+    if kind in {"project","news"}: return 5
+    return 6
+
 def relevant_links(links):
-    unique = {}
-    for url, label in links:
-        kind = route(url, label)
-        if not kind:
-            continue
-        priority = (0 if kind == "attachment" else
-                    1 if kind == "decision" and SIGNALS.search(label) else
-                    2 if kind in {"decision", "meeting", "finance", "project"} else 3)
-        unique.setdefault(url, priority)
-    return sorted(unique, key=lambda u: unique[u])
+    unique={}
+    for url,label in links:
+        if route(url,label):
+            unique[url]=min(unique.get(url,99),priority(url,label))
+    return sorted(unique,key=unique.get)
 
 def collect(get, parse, permitted, limit, state=None, seeds=None, refresh_days=14):
     """Refresh source roots, resume the saved frontier, and rotate stale pages.
@@ -86,7 +113,8 @@ def collect(get, parse, permitted, limit, state=None, seeds=None, refresh_days=1
     state = state or {}
     today = dt.date.today()
     checked = dict(state.get("checked", {}))
-    pending = deque(dict.fromkeys(state.get("pending", [])))
+    pending = dict.fromkeys(state.get("pending", []))
+    ranks = dict(state.get("ranks", {}))
     queued = set(pending)
     seen, docs, errors, empty = set(), [], [], []
     source_hits = {}
@@ -95,24 +123,28 @@ def collect(get, parse, permitted, limit, state=None, seeds=None, refresh_days=1
             return (today - dt.date.fromisoformat(checked[url])).days >= refresh_days
         except (KeyError, ValueError, TypeError):
             return True
-    def add(url):
-        if url not in queued and url not in seen and permitted(city, url) and due(url):
-            queued.add(url)
-            pending.append(url)
-    roots = deque(seeds)
-    # First visit the roots, then alternate fresh links with historical work.
-    fresh = deque()
-    fresh_set = set()
-    processed = 0
-    while (roots or pending or fresh) and len(seen) < limit:
+    def add(url, rank=None):
+        if url not in seen and permitted(city,url) and due(url) and route(url):
+            score=priority(url) if rank is None else rank
+            ranks[url]=min(ranks.get(url,99),score)
+            if url not in queued:
+                queued.add(url)
+                pending[url]=None
+    roots=deque(seeds)
+    # Reserve most visits for decisions, but always give budgets and project
+    # pages a turn if present. Global priority avoids first-seed starvation.
+    schedule=("decision","decision","decision","finance","decision","decision","project")
+    processed=0
+    while (roots or pending) and len(seen)<limit:
         if roots:
-            url = roots.popleft()
-        elif fresh and (not pending or processed % 3 != 0):
-            url = fresh.popleft()
-            fresh_set.discard(url)
+            url=roots.popleft()
         else:
-            url = pending.popleft()
+            preferred=schedule[processed % len(schedule)]
+            candidates=[u for u in pending if lane(u)==preferred] or list(pending)
+            url=min(candidates,key=lambda u:ranks.get(u,priority(u)))
+            pending.pop(url,None)
             queued.discard(url)
+            ranks.pop(url,None)
         if url in seen or not permitted(city, url):
             continue
         seen.add(url)
@@ -123,7 +155,7 @@ def collect(get, parse, permitted, limit, state=None, seeds=None, refresh_days=1
             kind = route(final) or kind or "attachment"
             text, links = parse(final, ctype, raw)
             source_hits[kind] = source_hits.get(kind, 0) + 1
-            if kind in {"decision", "attachment", "finance", "project", "news"}:
+            if kind in {"decision", "attachment", "project", "news", "meeting"}:
                 if text and len(text.strip()) >= 40 and re.search(r"\w{3}", re.sub(r"\[page \d+\]", "", text)):
                     docs.append({"city": city, "url": final, "text": text,
                                  "source_type": kind,
@@ -132,12 +164,9 @@ def collect(get, parse, permitted, limit, state=None, seeds=None, refresh_days=1
                     empty.append(final)
             checked[url] = today.isoformat()
             checked[final] = today.isoformat()
-            for target in relevant_links(links):
-                if target not in seen and target not in fresh_set and due(target) and permitted(city, target):
-                    if target in queued:
-                        continue
-                    fresh.append(target)
-                    fresh_set.add(target)
+            for target,label in links:
+                if route(target,label):
+                    add(target,priority(target,label))
             # A case overview links the same matter's older decisions.
             case = re.match(r"(https://paatokset\.hel\.fi/fi/asia/hel-\d{4}-\d+)", final, re.I)
             if case:
@@ -145,20 +174,21 @@ def collect(get, parse, permitted, limit, state=None, seeds=None, refresh_days=1
         except Exception as exc:
             errors.append({"url": url, "error": str(exc)})
             checked.pop(url, None)
-    for url in list(roots) + list(fresh):
+    for url in roots:
         if url not in queued:
-            pending.append(url)
+            pending[url]=None
             queued.add(url)
     for entry in errors:
         if entry["url"] not in queued:
-            pending.append(entry["url"])
+            pending[entry["url"]]=None
             queued.add(entry["url"])
-    # Persist a bounded crawl frontier without treating unknown coverage as complete.
-    new_state = {"checked": checked, "pending": list(dict.fromkeys(pending))}
+    new_state={"checked":checked,"pending":list(pending),"ranks":{u:ranks.get(u,priority(u)) for u in pending}}
     health = {"city": city, "visited": len(seen), "candidate_documents": len(docs),
               "errors": errors, "truncated": bool(pending),
               "coverage_status": "partial", "visited_urls": sorted(seen),
               "source_types": source_hits, "pending_urls": len(pending),
               "empty_documents": empty,
+              "decision_documents": sum(d["source_type"]=="decision" for d in docs),
+              "meeting_documents": sum(d["source_type"]=="meeting" for d in docs),
               "note": "Bounded crawl; JavaScript-only and scanned content may be missing."}
     return docs, health, new_state

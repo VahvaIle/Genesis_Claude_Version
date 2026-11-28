@@ -59,6 +59,30 @@ class HelsinkiTests(unittest.TestCase):
         self.assertIn(next_item,state["pending"])
         docs,health,state=helsinki.collect(fetch,parse,permitted,2,state,seeds=[seed])
         self.assertEqual([d["url"] for d in docs],[next_item])
+    def test_finance_navigation_is_not_a_document(self):
+        import helsinki
+        self.assertIsNone(helsinki.route(helsinki.FINANCE+"/strategia/kaupunkistrategian-mittarit"))
+        self.assertIsNone(helsinki.route(helsinki.FINANCE+"/toimintaympariston-muutokset"))
+        self.assertEqual(helsinki.route(helsinki.FINANCE+"/talousarvio"),"finance")
+    def test_decisions_not_starved_by_finance(self):
+        import helsinki
+        budget=helsinki.FINANCE+"/talousarvio"
+        archive=helsinki.DECISIONS+"/paattajat/kaupunginhallitus/asiakirjat"
+        meeting=archive+"/00400202640"
+        decision=helsinki.DECISIONS+"/asia/hel-2026-011303"
+        pdfs=[f"https://www.hel.fi/static/helsinki/talousarvio/budget-{i}.pdf" for i in range(20)]
+        pages={budget:"<main>"+ "".join(f'<a href="{u}">Budget</a>' for u in pdfs)+"</main>",
+               archive:f'<main><a href="{meeting}">Pöytäkirja 42 - 2026</a></main>',
+               meeting:f'<main><a href="{decision}">Kaivokadun hankesuunnitelma</a> Kokouksen pöytäkirjan sisältö ja päätökset.</main>',
+               decision:"<main>Kaivokadun hankesuunnitelma ja kustannusarvio on hyväksytty.</main>"}
+        pages.update({u:"<main>Budget table and project information in euros for year 2027.</main>" for u in pdfs})
+        def fetch(city,url):
+            return url,"text/html; charset=utf-8",pages[url].encode()
+        docs,health,state=helsinki.collect(fetch,parse,permitted,8,seeds=[budget,archive])
+        self.assertGreaterEqual(health["decision_documents"],1)
+        self.assertGreaterEqual(health["meeting_documents"],1)
+        self.assertTrue(any(d["url"] in pdfs for d in docs))
+        self.assertFalse(any(d["url"]==budget for d in docs))
     def test_evidence_validation(self):
         from agent import validate_project
         text="Tietojärjestelmähanke. Aloitus 2028. Kustannusarvio 2 miljoonaa euroa."

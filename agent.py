@@ -53,7 +53,9 @@ def parse(url,ctype,raw):
         for i,p in enumerate(reader.pages):
             # Layout mode preserves columns in investment programme tables.
             try:
-                content = p.extract_text(extraction_mode="layout") or ""
+                content = p.extract_text(extraction_mode="layout", layout_mode_strip_rotated=False) or ""
+                if len(content.strip())<30:
+                    content = p.extract_text() or content
             except Exception:
                 content = p.extract_text() or ""
             pages.append(f"[page {i+1}]\n{content}")
@@ -278,6 +280,9 @@ def main():
         if new_state is not None:
             frontier.write_text(json.dumps(new_state,ensure_ascii=False,indent=2))
     print(json.dumps(health,ensure_ascii=False,indent=2))
+    if args.city=="Helsinki" and not any(h.get("decision_documents",0) or h.get("meeting_documents",0) for h in health):
+        print("Coverage gate failed: no individual decision or meeting documents collected.")
+        raise SystemExit(2)
     if any(h["candidate_documents"]==0 or (h["errors"] and not h.get("source_types")) for h in health): raise SystemExit(2)
 
 if __name__=="__main__": main()
