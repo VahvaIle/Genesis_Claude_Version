@@ -158,6 +158,28 @@ CREATE TABLE IF NOT EXISTS crawl_queue (
     last_error TEXT
 );
 CREATE INDEX IF NOT EXISTS crawl_queue_pending ON crawl_queue(status, priority, discovered_at);
+
+-- Commercial opportunities inside a project, each with its own engagement window
+-- (genesis/engagement.py). One row per (project, service, milestone). Recomputed daily:
+-- the classification depends on today's date.
+CREATE TABLE IF NOT EXISTS opportunities (
+    id INTEGER PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES projects(id),
+    service_id TEXT NOT NULL,              -- config/services.json id
+    milestone TEXT NOT NULL,               -- e.g. design_procurement, construction_procurement (config/cycles.json)
+    milestone_date TEXT,                   -- ISO date (start of the estimated period)
+    milestone_date_text TEXT,              -- human form, e.g. "2027-H2"
+    milestone_basis TEXT,                  -- confirmed | source_estimate | system_estimate
+    lead_time_months REAL,                 -- 3..24
+    window_start TEXT,                     -- ISO date
+    window_end TEXT,                       -- ISO date
+    classification TEXT NOT NULL CHECK (classification IN ('act_now','monitor','late','too_late')),
+    confidence REAL,                       -- 0..1
+    reasoning TEXT,                        -- plain-language explanation
+    evidence TEXT,                         -- JSON [{"date","body","quote","url","kind"}]
+    computed_at TEXT NOT NULL,
+    UNIQUE(project_id, service_id, milestone)
+);
 """
 
 # Columns added after the first schema version. connect() adds any that are missing,
