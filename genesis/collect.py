@@ -171,6 +171,30 @@ def _permanent(exc):
 
 # --- run ---------------------------------------------------------------------------------
 
+def reprioritise(conn, adapters):
+    """Recompute the priority of pending rows using the adapter's current `prio(kind, when)`.
+
+    Keeps a saved queue consistent when the priority scheme changes (e.g. rows queued with
+    older fixed priorities). Only adapters that define `prio` take part. Returns rows changed.
+    """
+    changed = 0
+    for name, a in adapters.items():
+        if not hasattr(a, "prio"):
+            continue
+        rows = conn.execute("SELECT url, kind, meta, priority FROM crawl_queue"
+                            " WHERE adapter=? AND status='pending'", (name,)).fetchall()
+        for r in rows:
+            meta = json.loads(r["meta"] or "{}")
+            kind = "history" if meta.get("from_history") else r["kind"]
+            if kind not in getattr(a, "KIND_RANK", {}):
+                continue
+            new = a.prio(kind, meta.get("meeting_date") or meta.get("year"))
+            if new != r["priority"]:
+                conn.execute("UPDATE crawl_queue SET priority=? WHERE url=?", (new, r["url"]))
+                changed += 1
+    return changed
+
+
 def run(conn, limit=300, get=None, sources_dir="config/sources", raw_dir=Path("data/raw"),
         time_budget_s=None, configs=None, keep_raw=None):
     """Drain up to `limit` queue rows. `get(hosts, url) -> (final_url, content_type, raw)`
@@ -201,6 +225,7 @@ def run(conn, limit=300, get=None, sources_dir="config/sources", raw_dir=Path("d
     for a in adapters.values():
         stats["seeded"] += enqueue(conn, a, a.seeds())
     stats["refreshed"], stats["retried"] = requeue(conn, adapters)
+    stats["reprioritised"] = reprioritise(conn, adapters)
     conn.commit()
 
     names = list(adapters)
