@@ -28,25 +28,25 @@ def run(conn, *, steps=ALL_STEPS, limit=120, llm=None, cat=None, get=None,
     cat = cat or catmod.load()
     try:
         if "collect" in steps:
-            stats["collect"] = collect.run(conn, limit=limit, **({"get": get} if get else {}))
+            stats["collect"] = _timed(collect.run, conn, limit=limit, **({"get": get} if get else {}))
             conn.commit()
         if "read" in steps:
-            stats["read"] = read.run(conn)
+            stats["read"] = _timed(read.run, conn)
             conn.commit()
         if any(s in steps for s in AI_STEPS):
             from . import filter as filtermod, extract, merge, score
             llm = llm or LLM(conn)
             if "filter" in steps:
-                stats["filter"] = filtermod.run(conn, llm)
+                stats["filter"] = _timed(filtermod.run, conn, llm)
                 conn.commit()
             if "extract" in steps:
-                stats["extract"] = extract.run(conn, llm, cat)
+                stats["extract"] = _timed(extract.run, conn, llm, cat)
                 conn.commit()
             if "merge" in steps:
-                stats["merge"] = merge.run(conn, llm)
+                stats["merge"] = _timed(merge.run, conn, llm)
                 conn.commit()
             if "score" in steps:
-                stats["score"] = score.run(conn, llm, cat)
+                stats["score"] = _timed(score.run, conn, llm, cat)
                 conn.commit()
         if digest:
             stats["digest"] = send_digest(conn, since_days=digest_since_days, out_dir=out_dir, log=log)
@@ -60,6 +60,16 @@ def run(conn, *, steps=ALL_STEPS, limit=120, llm=None, cat=None, get=None,
                      (dbmod.now(), int(ok), json.dumps(stats, ensure_ascii=False, default=str), run_id))
         conn.commit()
     return ok, stats
+
+
+def _timed(fn, *args, **kwargs):
+    """Run a step and add its wall time (seconds) to its stats dict (used by genesis.evaluate)."""
+    import time
+    t = time.monotonic()
+    out = fn(*args, **kwargs)
+    if isinstance(out, dict):
+        out["seconds"] = round(time.monotonic() - t, 1)
+    return out
 
 
 def send_digest(conn, since_days=7, out_dir="output", log=print):

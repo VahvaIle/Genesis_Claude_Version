@@ -24,9 +24,13 @@ on:
         type: boolean
         default: false
       limit:
-        description: Maximum URLs to visit in collect
+        description: Maximum URLs to fetch in collect (backfill runs can use thousands)
         type: number
-        default: 120
+        default: 1500
+      evaluate:
+        description: Run the judge-model evaluation on random samples (small AI cost)
+        type: boolean
+        default: false
   schedule:
     # Daily ~06:00 Helsinki time (04:00 UTC in winter, 05:00 local in summer).
     - cron: '0 4 * * *'
@@ -59,6 +63,20 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install -r requirements.txt
+      # The database lives in a GitHub release asset (one release per branch), not in git:
+      # a multi-year backfill is hundreds of MB.
+      - name: Restore database
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: data-${{ github.ref_name }}
+        run: |
+          mkdir -p data
+          if gh release download "$TAG" -p genesis.sqlite.gz -D data 2>/dev/null; then
+            gunzip -f data/genesis.sqlite.gz
+            echo "Restored database from release $TAG ($(du -h data/genesis.sqlite | cut -f1))"
+          else
+            echo "No saved database for $TAG; starting fresh."
+          fi
       - name: Decide mode
         id: mode
         env:
@@ -93,7 +111,7 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-          LIMIT: ${{ inputs.limit || 120 }}
+          LIMIT: ${{ inputs.limit || 1500 }}
           AI: ${{ steps.mode.outputs.ai }}
           DIGEST: ${{ steps.mode.outputs.digest }}
         run: |
@@ -101,20 +119,33 @@ jobs:
           [ "$AI" = "true" ] || args="$args --no-ai"
           [ "$DIGEST" = "true" ] && args="$args --digest"
           python -m genesis.pipeline $args
+      - name: Judge evaluation (sampled, uses OpenRouter)
+        if: inputs.evaluate == true
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          OPENROUTER_JUDGE_MODEL: ${{ vars.OPENROUTER_JUDGE_MODEL }}
+        run: python -m genesis.evaluate --db data/genesis.sqlite --sample 50 --out output/evaluation-judged
+      - name: Evaluation report (deterministic part, no AI cost)
+        if: always()
+        continue-on-error: true
+        run: python -m genesis.evaluate --db data/genesis.sqlite --no-judge --out output/evaluation
+      - name: Save database
+        # Saved even when an AI step failed: every step is idempotent and progress is kept.
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: data-${{ github.ref_name }}
+        run: |
+          [ -f data/genesis.sqlite ] || exit 0
+          sqlite3 data/genesis.sqlite "PRAGMA wal_checkpoint(TRUNCATE); VACUUM;" || true
+          gzip -kf data/genesis.sqlite
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "Signal database ($GITHUB_REF_NAME)" \
+              --notes "Latest pipeline database for branch $GITHUB_REF_NAME. Updated by the workflow." --prerelease
+          gh release upload "$TAG" data/genesis.sqlite.gz --clobber
       - name: Upload outputs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: genesis-output
-          path: |
-            output/
-            data/genesis.sqlite
-      - name: Persist database
-        if: success() && github.ref == 'refs/heads/main'
-        run: |
-          git config user.name "genesis-ai[bot]"
-          git config user.email "genesis-ai[bot]@users.noreply.github.com"
-          git add data/genesis.sqlite
-          [ -f output/digest.md ] && git add -f output/digest.md output/digest.html
-          git diff --cached --quiet || git commit -m "Update signal database"
-          git push
+          path: output/
