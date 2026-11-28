@@ -18,7 +18,7 @@ AI_STEPS = ("filter", "extract", "merge", "score")
 ALL_STEPS = ("collect", "read") + AI_STEPS + ("engage",)
 
 
-def run(conn, *, steps=ALL_STEPS, limit=120, llm=None, cat=None, get=None,
+def run(conn, *, steps=ALL_STEPS, limit=120, ai_limit=None, llm=None, cat=None, get=None,
         digest=False, digest_since_days=7, out_dir="output", log=print):
     """Run the requested steps in order. Returns (ok, stats). Stops at a fatal AI error."""
     from . import collect, read  # imported lazily so a no-AI run needs no AI modules
@@ -40,10 +40,10 @@ def run(conn, *, steps=ALL_STEPS, limit=120, llm=None, cat=None, get=None,
             from . import filter as filtermod, extract, merge, score
             llm = llm or LLM(conn)
             if "filter" in steps:
-                stats["filter"] = _timed(filtermod.run, conn, llm)
+                stats["filter"] = _timed(filtermod.run, conn, llm, limit=ai_limit)
                 conn.commit()
             if "extract" in steps:
-                stats["extract"] = _timed(extract.run, conn, llm, cat)
+                stats["extract"] = _timed(extract.run, conn, llm, cat, limit=ai_limit)
                 conn.commit()
             if "merge" in steps:
                 stats["merge"] = _timed(merge.run, conn, llm)
@@ -123,6 +123,8 @@ def main(argv=None):
     p = argparse.ArgumentParser(description="Genesis AI daily signal pipeline (Helsinki v1)")
     p.add_argument("--db", default=os.getenv("GENESIS_DB", str(dbmod.DEFAULT_DB)))
     p.add_argument("--limit", type=int, default=120, help="max URLs to visit in collect")
+    p.add_argument("--ai-limit", type=int, default=None,
+                   help="max chunks sent to the AI filter/extract per run (cost cap for sampling)")
     p.add_argument("--no-ai", action="store_true", help="only collect + read (no OpenRouter charges)")
     p.add_argument("--steps", help="comma-separated subset of: " + ",".join(ALL_STEPS))
     p.add_argument("--digest", action="store_true", help="build (and send, if configured) the weekly digest")
@@ -142,7 +144,7 @@ def main(argv=None):
         steps = ()
 
     conn = dbmod.connect(a.db)
-    ok, stats = run(conn, steps=steps, limit=a.limit, digest=a.digest or a.digest_only, out_dir=a.out)
+    ok, stats = run(conn, steps=steps, limit=a.limit, ai_limit=a.ai_limit, digest=a.digest or a.digest_only, out_dir=a.out)
     print(json.dumps(stats, ensure_ascii=False, indent=2, default=str))
     coll = stats.get("collect") or {}
     if "collect" in steps and coll.get("errors") and not coll.get("new_documents") and not coll.get("duplicates"):
