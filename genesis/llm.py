@@ -27,6 +27,8 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 MODELS = {
     "fast": lambda: os.getenv("OPENROUTER_FAST_MODEL", "").strip() or "openai/gpt-4.1-nano",
     "smart": lambda: os.getenv("OPENROUTER_MODEL", "").strip() or "openai/gpt-4.1-mini",
+    # Evaluation only (stronger, more expensive; used on small random samples).
+    "judge": lambda: os.getenv("OPENROUTER_JUDGE_MODEL", "").strip() or "openai/gpt-4.1",
 }
 
 
