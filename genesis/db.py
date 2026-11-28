@@ -138,7 +138,67 @@ CREATE TABLE IF NOT EXISTS state (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+-- Work queue for source adapters (backfill + incremental). One row per URL to fetch.
+-- Adapters enqueue archive/meeting/item/attachment URLs; the collector drains the queue
+-- by priority, so a multi-year backfill spreads over many bounded runs.
+CREATE TABLE IF NOT EXISTS crawl_queue (
+    url TEXT PRIMARY KEY,
+    org TEXT NOT NULL,
+    adapter TEXT NOT NULL,                 -- e.g. "helsinki_ahjo"
+    kind TEXT NOT NULL,                    -- archive | meeting | item | attachment | finance | other
+    parent_url TEXT,
+    meta TEXT,                             -- JSON passed from parent (body, meeting date, case_id, label...)
+    priority INTEGER NOT NULL DEFAULT 50,  -- lower = sooner
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','done','error','skipped')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    discovered_at TEXT NOT NULL,
+    fetched_at TEXT,
+    refresh_after TEXT,                    -- ISO datetime: re-fetch pages that change (e.g. agendas, open archives)
+    last_error TEXT
+);
+CREATE INDEX IF NOT EXISTS crawl_queue_pending ON crawl_queue(status, priority, discovered_at);
 """
+
+# Columns added after the first schema version. connect() adds any that are missing,
+# so existing databases upgrade in place (SQLite has no ADD COLUMN IF NOT EXISTS).
+MIGRATIONS = {
+    "raw_documents": {
+        "case_id": "TEXT",            # diaarinumero, e.g. "HEL 2026-006394" (normalised upper case)
+        "meeting_date": "TEXT",       # ISO date of the meeting / decision
+        "body": "TEXT",               # decision-making body or official, e.g. "Kaupunginhallitus"
+        "item_title": "TEXT",         # agenda item heading
+        "case_history": "TEXT",       # JSON [{"body","meeting","date","url"}] from the portal's decision history
+        "attachment_of": "INTEGER",   # raw_documents.id of the item page this attachment belongs to
+        "rule_result": "TEXT",        # JSON from the deterministic pre-filter on titles (genesis/rules.py)
+    },
+    "signals": {
+        "case_id": "TEXT",
+        "lifecycle": "TEXT",
+    },
+    "projects": {
+        "case_ids": "TEXT",           # JSON list of diaarinumero linked to the project
+        "lifecycle": "TEXT",          # pre_tender | tendered | in_implementation | completed | cancelled | postponed
+        "stakeholders": "TEXT",       # JSON [{"role","name"}]
+        "timeline_basis": "TEXT",     # JSON {"planning_start": "stated"|"estimated"|null, ...}
+        "procurement_estimate": "TEXT",   # text date; see procurement_basis
+        "procurement_basis": "TEXT",      # stated | estimated (by source) | system_estimate (by our rules) | NULL
+        "budget_confidence": "TEXT",
+        "engagement": "TEXT",         # JSON {"level": "high|medium|low|none", "reason": "..."}
+        "first_seen_date": "TEXT",    # earliest document date in the project's evidence
+        "last_event_date": "TEXT",
+    },
+}
+
+
+def migrate(conn):
+    for table, cols in MIGRATIONS.items():
+        have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        for col, decl in cols.items():
+            if col not in have:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+    conn.execute("CREATE INDEX IF NOT EXISTS raw_documents_case ON raw_documents(case_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS signals_case ON signals(case_id)")
 
 
 def connect(path=DEFAULT_DB):
@@ -149,6 +209,8 @@ def connect(path=DEFAULT_DB):
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
+    migrate(conn)
+    conn.commit()
     return conn
 
 

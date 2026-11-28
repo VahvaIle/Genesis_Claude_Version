@@ -3,6 +3,34 @@
 Implements `Public Sector Signal Agent – Workflow Spec` (2026-11-28) with these v1 decisions:
 **OpenRouter** for all AI calls, **no Hilma**, **SQLite** storage (`data/genesis.sqlite`), **Helsinki only**.
 
+## v2 goals (business brief, 2026-11-28)
+
+Find future public-sector projects **before tendering**, Helsinki first, then Espoo, Vantaa, all
+municipalities, wellbeing services counties, the whole public sector. Backfill **3–4 years**
+(2023 → today) to reconstruct project timelines. Per project: name, description, budget,
+responsible organisation + stakeholders, decision history/timeline, current stage, estimated
+procurement and implementation dates, early-engagement potential, source links. Consolidate
+across documents; separate **facts from estimates**; separate **active pre-tender** projects from
+completed / cancelled / already-tendered ones. Cheap (rules before AI), fast, incremental,
+scalable (new organisation = config or one adapter), measured (accuracy, coverage, cost, speed).
+
+Key design choices:
+- **Queue-driven collection** (`crawl_queue`): adapters enqueue archive → meeting → item → attachment
+  URLs. Each run drains a bounded number by priority, so a multi-year backfill spreads over runs.
+- **Source adapters** (`genesis/adapters/`): one per portal *system*; organisations are config
+  (`config/sources/*.json`). Helsinki decisions portal = `helsinki_ahjo`; budget/investment books = `helsinki_finance`.
+- **Case ID (diaarinumero) first**: Helsinki item pages carry the case ID and the full decision
+  history across bodies. Documents/signals with the same case ID are linked deterministically;
+  the AI merge check is only for cross-case matches.
+- **Deterministic pre-filter on item titles** (`genesis/rules.py`) before any AI: elections,
+  meeting formalities, appeals, personnel, statements… are dropped by rule.
+- **Lifecycle** (`signals.LIFECYCLES`) separates active pre-tender opportunities from the rest.
+  **Basis** fields mark each date/budget as stated by the source, estimated by the source, or
+  `system_estimate` (our rule-based guess, e.g. procurement ≈ N months after planning approval).
+- **Evaluation** (`genesis/evaluate.py`): cost/speed from `llm_calls`/`runs`; precision and
+  missed-project audits with a stronger judge model on random samples; coverage against the
+  project rows of the city's own investment programme.
+
 ## Steps and modules
 
 | # | Step | Module | Entry point | Reads rows where | Writes |

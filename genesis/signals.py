@@ -20,6 +20,13 @@ BUDGET_CONFIDENCE = ["stated", "estimated", "not_stated"]
 DOCUMENT_TYPES = ["meeting_minutes", "agenda", "decision", "budget", "investment_programme",
                   "press_release", "attachment", "other"]
 TIMELINE_KEYS = ["planning_start", "procurement", "completion"]
+# Where the project is in its life. Only pre_tender projects are sales opportunities;
+# the others are kept (history, market intelligence) but separated in outputs.
+LIFECYCLES = ["pre_tender", "tendered", "in_implementation", "completed", "cancelled", "postponed"]
+ACTIVE_LIFECYCLES = {"pre_tender", "postponed"}
+TIMELINE_BASIS = ["stated", "estimated"]   # stated = explicit in the source; estimated = source gives an estimate/target
+STAKEHOLDER_ROLES = ["decision_body", "responsible_unit", "presenter", "contact", "user_unit",
+                     "contractor", "partner", "other"]
 
 # Fields the extract step must return for every signal (signal_id, relevance_score
 # and earliest_date are added by the pipeline, not by the model).
@@ -108,6 +115,22 @@ def validate_signal(raw, source_text, *, source_url, document_type, document_dat
 
     timeline_raw = raw.get("expected_timeline") if isinstance(raw.get("expected_timeline"), dict) else {}
     timeline = {k: _str_or_none(timeline_raw.get(k)) for k in TIMELINE_KEYS}
+    basis_raw = raw.get("timeline_basis") if isinstance(raw.get("timeline_basis"), dict) else {}
+    # A basis only makes sense for a value that exists; default to "estimated" (the safe claim).
+    timeline_basis = {k: (basis_raw.get(k) if basis_raw.get(k) in TIMELINE_BASIS else "estimated")
+                      if timeline[k] else None for k in TIMELINE_KEYS}
+
+    lifecycle = raw.get("lifecycle")
+    if lifecycle not in LIFECYCLES:
+        lifecycle = "tendered" if stage == "tender_open" else "pre_tender"
+
+    stakeholders = []
+    for s in raw.get("stakeholders") or []:
+        if isinstance(s, dict) and _str_or_none(s.get("name")):
+            role = s.get("role") if s.get("role") in STAKEHOLDER_ROLES else "other"
+            item = {"role": role, "name": s["name"].strip()[:200]}
+            if item not in stakeholders:
+                stakeholders.append(item)
 
     budget = raw.get("estimated_budget_eur")
     if isinstance(budget, bool) or not isinstance(budget, (int, float)) or not 0 < budget < 1e12:
@@ -132,8 +155,12 @@ def validate_signal(raw, source_text, *, source_url, document_type, document_dat
         "department": _str_or_none(raw.get("department")),
         "category": category if category in CATEGORIES else "other",
         "signal_stage": stage,
+        "lifecycle": lifecycle,
         "summary_en": _str_or_none(raw.get("summary_en")),
         "expected_timeline": timeline,
+        "timeline_basis": timeline_basis,
+        "stakeholders": stakeholders[:12],
+        "case_id": None,  # set from document metadata by extract, never by the model
         "earliest_date": earliest_date(timeline),
         "estimated_budget_eur": budget,
         "budget_confidence": budget_conf,
