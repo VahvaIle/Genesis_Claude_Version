@@ -15,7 +15,7 @@ from . import catalogue as catmod
 from .llm import LLM, LLMError
 
 AI_STEPS = ("filter", "extract", "merge", "score")
-ALL_STEPS = ("collect", "read") + AI_STEPS
+ALL_STEPS = ("collect", "read") + AI_STEPS + ("engage",)
 
 
 def run(conn, *, steps=ALL_STEPS, limit=120, llm=None, cat=None, get=None,
@@ -28,7 +28,10 @@ def run(conn, *, steps=ALL_STEPS, limit=120, llm=None, cat=None, get=None,
     cat = cat or catmod.load()
     try:
         if "collect" in steps:
-            stats["collect"] = _timed(collect.run, conn, limit=limit, **({"get": get} if get else {}))
+            # Time budget keeps CI runs inside the job timeout; the queue resumes next run.
+            budget = float(os.getenv("GENESIS_COLLECT_BUDGET_S", "0") or 0) or None
+            stats["collect"] = _timed(collect.run, conn, limit=limit, time_budget_s=budget,
+                                      **({"get": get} if get else {}))
             conn.commit()
         if "read" in steps:
             stats["read"] = _timed(read.run, conn)
@@ -47,6 +50,15 @@ def run(conn, *, steps=ALL_STEPS, limit=120, llm=None, cat=None, get=None,
                 conn.commit()
             if "score" in steps:
                 stats["score"] = _timed(score.run, conn, llm, cat)
+                conn.commit()
+        if "engage" in steps:
+            # Deterministic (no AI): recomputed every run because classes depend on today's date.
+            try:
+                from . import engagement
+            except ImportError:
+                stats["engage"] = {"skipped": "genesis.engagement not available"}
+            else:
+                stats["engage"] = _timed(engagement.run, conn, cat)
                 conn.commit()
         if digest:
             stats["digest"] = send_digest(conn, since_days=digest_since_days, out_dir=out_dir, log=log)

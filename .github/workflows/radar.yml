@@ -56,7 +56,7 @@ jobs:
     permissions:
       contents: write
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 340
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -116,6 +116,8 @@ jobs:
           DIGEST: ${{ steps.mode.outputs.digest }}
         run: |
           args="--limit $LIMIT"
+          # Collection time budget: long for collect-only backfill runs, shorter when AI steps follow.
+          if [ "$AI" = "true" ]; then export GENESIS_COLLECT_BUDGET_S=3000; else export GENESIS_COLLECT_BUDGET_S=14400; fi
           [ "$AI" = "true" ] || args="$args --no-ai"
           [ "$DIGEST" = "true" ] && args="$args --digest"
           python -m genesis.pipeline $args
