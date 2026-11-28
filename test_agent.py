@@ -36,4 +36,67 @@ class TestAgent(unittest.TestCase):
         p={"city":"Helsinki","name":"School","source_url":"https://paatokset.hel.fi/fi","evidence":"School","retrieved_at":"2025-01-01"}
         self.assertEqual(len(merge([p],[dict(p,retrieved_at="2025-01-02")])),1)
         self.assertIn("School",report([p],[]))
+class HelsinkiTests(unittest.TestCase):
+    def test_routes_and_all_sectors(self):
+        import helsinki
+        self.assertEqual(helsinki.route("https://paatokset.hel.fi/fi/asia/hel-2026-123456"),"decision")
+        self.assertEqual(helsinki.route("https://www.hel.fi/static/helsinki/talousarvio/budget.pdf"),"attachment")
+        self.assertIsNone(helsinki.route("https://www.hankintailmoitukset.fi/fi/"))
+        self.assertIsNone(helsinki.route("https://ted.europa.eu/"))
+        self.assertTrue(helsinki.SIGNALS.search("Tietojärjestelmän uudistaminen"))
+    def test_discovery_no_mandatory_keyword_and_resume(self):
+        import helsinki
+        seed="https://paatokset.hel.fi/fi"
+        item="https://paatokset.hel.fi/fi/asia/hel-2026-123456"
+        next_item="https://paatokset.hel.fi/fi/asia/hel-2026-123457"
+        pages={seed: f'<main><a href="{item}">A</a><a href="{next_item}">B</a></main>',
+               item: "<main>Uusi kaupungin palvelu otetaan käyttöön vuonna 2028.</main>",
+               next_item: "<main>Toimintaa muutetaan tulevina vuosina erillisessä kokonaisuudessa.</main>"}
+        def fetch(city,url):
+            return url,"text/html; charset=utf-8",pages[url].encode()
+        docs,health,state=helsinki.collect(fetch,parse,permitted,2,seeds=[seed])
+        self.assertEqual(len(docs),1)
+        self.assertIn(next_item,state["pending"])
+        docs,health,state=helsinki.collect(fetch,parse,permitted,2,state,seeds=[seed])
+        self.assertEqual([d["url"] for d in docs],[next_item])
+    def test_finance_navigation_is_not_a_document(self):
+        import helsinki
+        self.assertIsNone(helsinki.route(helsinki.FINANCE+"/strategia/kaupunkistrategian-mittarit"))
+        self.assertIsNone(helsinki.route(helsinki.FINANCE+"/toimintaympariston-muutokset"))
+        self.assertEqual(helsinki.route(helsinki.FINANCE+"/talousarvio"),"finance")
+    def test_decisions_not_starved_by_finance(self):
+        import helsinki
+        budget=helsinki.FINANCE+"/talousarvio"
+        archive=helsinki.DECISIONS+"/paattajat/kaupunginhallitus/asiakirjat"
+        meeting=archive+"/00400202640"
+        decision=helsinki.DECISIONS+"/asia/hel-2026-011303"
+        pdfs=[f"https://www.hel.fi/static/helsinki/talousarvio/budget-{i}.pdf" for i in range(20)]
+        pages={budget:"<main>"+ "".join(f'<a href="{u}">Budget</a>' for u in pdfs)+"</main>",
+               archive:f'<main><a href="{meeting}">Pöytäkirja 42 - 2026</a></main>',
+               meeting:f'<main><a href="{decision}">Kaivokadun hankesuunnitelma</a> Kokouksen pöytäkirjan sisältö ja päätökset.</main>',
+               decision:"<main>Kaivokadun hankesuunnitelma ja kustannusarvio on hyväksytty.</main>"}
+        pages.update({u:"<main>Budget table and project information in euros for year 2027.</main>" for u in pdfs})
+        def fetch(city,url):
+            return url,"text/html; charset=utf-8",pages[url].encode()
+        docs,health,state=helsinki.collect(fetch,parse,permitted,8,seeds=[budget,archive])
+        self.assertGreaterEqual(health["decision_documents"],1)
+        self.assertGreaterEqual(health["meeting_documents"],1)
+        self.assertTrue(any(d["url"] in pdfs for d in docs))
+        self.assertFalse(any(d["url"]==budget for d in docs))
+    def test_evidence_validation(self):
+        from agent import validate_project
+        text="Tietojärjestelmähanke. Aloitus 2028. Kustannusarvio 2 miljoonaa euroa."
+        p={"name":"Tietojärjestelmähanke","evidence":"Tietojärjestelmähanke",
+           "planned_start":"2028","planned_end":"2029","budget_eur":2000000,
+           "field_evidence":{"planned_start":"Aloitus 2028","budget_eur":"Kustannusarvio 2 miljoonaa euroa"},
+           "milestones":[{"event":"test","date_type":"planned","evidence":"invented"}]}
+        result=validate_project(p,text)
+        self.assertEqual(result["planned_start"],"2028")
+        self.assertIsNone(result["planned_end"])
+        self.assertEqual(result["budget_eur"],2000000)
+        self.assertEqual(result["milestones"],[])
+    def test_table_rows_preserved(self):
+        text,_=parse("https://www.hel.fi/fi","text/html",b"<main><table><tr><td>Project</td><td>2028</td><td>5</td></tr></table></main>")
+        self.assertIn("Project | 2028 | 5",text)
+
 if __name__=="__main__": unittest.main()
