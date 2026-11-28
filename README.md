@@ -68,6 +68,13 @@ New portal system → add one module in `genesis/adapters/` implementing `Adapte
 `config/services.json` is a **placeholder** service catalogue. Scoring, sales notes and engagement
 windows depend on it: replace it with the real services, keywords, references and lead times.
 
+## Status (measured)
+
+First real AI run on Helsinki data, 2026-11-28 (details in `docs/EVALUATION.md`): 88 % of
+extracted projects judged real (CI 76–94 %), 100 % of evidence quotes verbatim in the source,
+LLM cost $0.0002 per document. The multi-year backfill is still running; filter recall
+(target ≤ 2 missed projects per 50 discarded chunks) is being tuned.
+
 ## Known limitations
 
 See the evaluation report (`output/evaluation/report.md`) for measured accuracy, coverage, cost and
