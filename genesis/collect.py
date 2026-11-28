@@ -1,196 +1,280 @@
-"""Step 1 — Collect: discover new Helsinki documents and store their raw bytes.
+"""Step 1 — Collect: generic queue-driven collector over source adapters. No AI.
 
-Discovery reuses `helsinki.collect` (bounded, resumable crawl). Every fetched
-response is captured by a thin wrapper around `get`, so the raw bytes are
-stored exactly as served. One `raw_documents` row per distinct sha256 of the
-raw bytes: identical bytes are never stored or processed twice.
-No AI is used here.
+Sources are configured in `config/sources/*.json` (an object or a list of objects), each
+naming an adapter from `genesis.adapters.REGISTRY` (module `genesis/adapters/<adapter>.py`
+is imported on demand). One run:
+
+  1. instantiate the enabled adapters and INSERT OR IGNORE their seeds into `crawl_queue`;
+  2. re-queue rows whose `refresh_after` has passed (open archives, agendas) and failed
+     rows with attempts < MAX_ATTEMPTS;
+  3. repeatedly pop the next pending row (priority, then discovery order), fetch it with
+     the adapter's host allowlist, call `adapter.handle`, store its Documents and insert the
+     QueueItems it discovered -- until `limit` rows are fetched, the queue is empty or the
+     time budget is spent. New discoveries are processed in the same run by priority.
+
+Storage: one `raw_documents` row per distinct content hash. The hash is sha256 of the raw
+bytes, except for HTML documents whose text the adapter extracted: the portal embeds random
+element ids in every render, so for those the hash is sha256(url + clean text) and an
+unchanged page is recognised as a duplicate. Adapter text goes to `raw_documents.text` and
+is the source of truth for quote validation. Raw bytes are written to `raw_dir` only when
+the source has `keep_raw: true` or the adapter supplied no text (step 2 must parse/OCR them).
+Item documents (those with an `item_title`) get `rule_result` from `genesis.rules.classify`.
+
+Queue bookkeeping: done rows get `refresh_after` (from the adapter's `refresh_after_days`
+on the QueueItem, or overridden by `HandleResult.refresh_after_days` set by the adapter:
+0 = never again). Failures increment `attempts`; after MAX_ATTEMPTS (or an HTTP 404/410)
+the row stays `error` for good.
 """
+import datetime as dt
 import hashlib
 import json
-import re
+import time
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
 
-from bs4 import BeautifulSoup
+from genesis import db, fetch, rules
+from genesis.adapters import REGISTRY, load_all
+from genesis.adapters.base import Fetched
 
-import helsinki
-from genesis import db, fetch
-
-ORG = "City of Helsinki"
-ADAPTER = "helsinki_portal"
-STATE_KEY = "helsinki_frontier"
-LEGACY_FRONTIER = Path("output") / "helsinki_frontier.json"
-TITLE_SUFFIX = re.compile(r"\s*\|\s*(Päätökset|Beslut|Decisions)?\s*\|?\s*(Helsingin kaupunki|Helsingfors stad|City of Helsinki)\s*$", re.I)
+MAX_ATTEMPTS = 3
+COMMIT_EVERY = 20
+MAX_ERRORS_LISTED = 50
+REFRESH_KEY = "_refresh_days"     # meta key that remembers a QueueItem's refresh interval
 
 
-def is_pdf(ctype, raw):
-    return "pdf" in (ctype or "").lower() or raw[:5] == b"%PDF-"
+# --- configuration -------------------------------------------------------------------
+
+def load_configs(sources_dir="config/sources"):
+    """All enabled source configs (dicts with at least "adapter"), with "_file" set."""
+    out = []
+    for path in sorted(Path(sources_dir).glob("*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for cfg in data if isinstance(data, list) else [data]:
+            if isinstance(cfg, dict) and cfg.get("adapter") and cfg.get("enabled", True):
+                out.append({**cfg, "_file": path.name})
+    return out
 
 
-def html_meta(raw, ctype):
-    """Title, decision body and explicitly stated publication date of an HTML page."""
-    match = re.search(r"charset\s*=\s*['\"]?([\w-]+)", ctype or "", re.I)
-    soup = BeautifulSoup(raw, "html.parser", from_encoding=match.group(1) if match else None)
-    title = department = published = None
-    tag = soup.find("title")
-    full = " ".join(tag.get_text(" ", strip=True).split()) if tag else ""
-    if not full:
-        h1 = soup.find("h1")
-        full = h1.get_text(" ", strip=True) if h1 else ""
-    full = TITLE_SUFFIX.sub("", full).strip(" |")
-    # paatokset.hel.fi: "<item title> – <decision body>"
-    parts = re.split(r"\s+[–—]\s+", full)
-    if len(parts) >= 2 and len(parts[-1]) <= 120:
-        title, department = " – ".join(parts[:-1]), parts[-1]
-    else:
-        title = full or None
-        # Meeting pages: "Kaupunginhallitus 42/2026"
-        m = re.match(r"^(.+?)\s+\d{1,3}/(19|20)\d{2}$", full)
-        if m:
-            department = m.group(1)
-    for prop in ("article:published_time", "og:published_time"):
-        meta = soup.find("meta", attrs={"property": prop}) or soup.find("meta", attrs={"name": prop})
-        if meta and re.match(r"\d{4}-\d{2}-\d{2}", meta.get("content") or ""):
-            published = meta["content"][:10]
-            break
-    return title, department, published
+def make_adapter(cfg):
+    name = cfg["adapter"]
+    if name not in REGISTRY:
+        load_all()                    # imports every module in genesis/adapters (self-registering)
+    if name not in REGISTRY:
+        raise KeyError(f"unknown adapter {name!r} in {cfg.get('_file', 'config')}")
+    return REGISTRY[name](cfg)
 
 
-def pdf_title(raw):
-    try:
-        from pypdf import PdfReader
-        import io
-        t = (PdfReader(io.BytesIO(raw)).metadata or {}).get("/Title")
-        return str(t).strip() or None if t else None
-    except Exception:
+def ensure_source(conn, adapter):
+    cfg = adapter.config
+    url = cfg.get("source_url") or (adapter.source_url() if hasattr(adapter, "source_url") else None) \
+        or f"config:{cfg.get('_file', 'inline')}#{adapter.name}"
+    org = cfg.get("org") or adapter.org
+    conn.execute("INSERT OR IGNORE INTO sources(org, url, adapter_type) VALUES (?,?,?)", (org, url, adapter.name))
+    return conn.execute("SELECT id FROM sources WHERE url=?", (url,)).fetchone()["id"]
+
+
+# --- queue helpers -------------------------------------------------------------------
+
+def _later(days):
+    if not days:
         return None
+    t = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=float(days))
+    return t.isoformat(timespec="seconds")
 
 
-def doc_type(source_type, url, title, text, label=""):
-    """Map a helsinki.route lane to the spec's document types."""
-    hay = " ".join([unquote(urlsplit(url).path), title or "", label or "", (text or "")[:600]]).casefold()
-    if re.search(r"investointiohjelm|investointisuunnitelm|investeringsprogram", hay):
-        return "investment_programme"
-    if re.search(r"talousarvi|taloussuunnitelm|budget", hay) and source_type in {"attachment", "finance"}:
-        return "budget"
-    if source_type == "decision":
-        return "decision"
-    if source_type == "news":
-        return "press_release"
-    if source_type in {"meeting", "attachment"}:
-        head = " ".join([title or "", label or "", (text or "")[:600]]).casefold()
-        if re.search(r"esityslista|föredragningslista", head):
-            return "agenda"
-        if re.search(r"pöytäkirja|protokoll", head):
-            return "meeting_minutes"
-        return "meeting_minutes" if source_type == "meeting" else "attachment"
-    return "other"
+def enqueue(conn, adapter, items, parent_url=None):
+    """INSERT OR IGNORE QueueItems; returns how many were new."""
+    new = 0
+    for q in items:
+        meta = dict(q.meta or {})
+        if q.refresh_after_days:
+            meta[REFRESH_KEY] = q.refresh_after_days
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO crawl_queue(url, org, adapter, kind, parent_url, meta, priority, discovered_at)"
+            " VALUES (?,?,?,?,?,?,?,?)",
+            (q.url, adapter.config.get("org") or adapter.org, adapter.name, q.kind, parent_url,
+             json.dumps(meta, ensure_ascii=False), q.priority, db.now()))
+        new += cur.rowcount
+    return new
 
 
-def ensure_sources(conn, seeds):
-    ids = {}
-    for url in seeds:
-        conn.execute("INSERT OR IGNORE INTO sources(org, url, adapter_type) VALUES (?,?,?)", (ORG, url, ADAPTER))
-        ids[url] = conn.execute("SELECT id FROM sources WHERE url=?", (url,)).fetchone()["id"]
-    return ids
+def requeue(conn, adapters):
+    """Refresh-due rows and retryable failures go back to pending. Returns counts."""
+    names = list(adapters)
+    marks = ",".join("?" * len(names))
+    now = db.now()
+    refreshed = conn.execute(
+        f"UPDATE crawl_queue SET status='pending' WHERE status='done' AND refresh_after IS NOT NULL"
+        f" AND refresh_after <= ? AND adapter IN ({marks})", (now, *names)).rowcount
+    retried = conn.execute(
+        f"UPDATE crawl_queue SET status='pending' WHERE status='error' AND attempts < ? AND adapter IN ({marks})",
+        (MAX_ATTEMPTS, *names)).rowcount
+    return refreshed, retried
 
 
-def load_frontier(conn, legacy_frontier):
-    state = db.get_state(conn, STATE_KEY)
-    if state is None and legacy_frontier and Path(legacy_frontier).exists():
-        try:
-            state = json.loads(Path(legacy_frontier).read_text(encoding="utf-8"))
-            db.set_state(conn, STATE_KEY, state)
-            conn.commit()
-        except (OSError, ValueError):
-            state = None
-    return state
+def backlog(conn):
+    """Queue counts: {"pending": {kind: n}, "done": {...}, "error": {...}, "total_pending": n}."""
+    out = {"pending": {}, "done": {}, "error": {}, "skipped": {}}
+    for r in conn.execute("SELECT status, kind, COUNT(*) n FROM crawl_queue GROUP BY status, kind"):
+        out.setdefault(r["status"], {})[r["kind"]] = r["n"]
+    out["total_pending"] = sum(out["pending"].values())
+    return out
 
 
-def run(conn, limit=120, get=None, raw_dir=Path("data/raw"), seeds=None, legacy_frontier=LEGACY_FRONTIER):
+def _next_row(conn, names):
+    marks = ",".join("?" * len(names))
+    return conn.execute(
+        f"SELECT rowid AS rid, * FROM crawl_queue WHERE status='pending' AND adapter IN ({marks})"
+        " ORDER BY priority, discovered_at, rowid LIMIT 1", names).fetchone()
+
+
+# --- storage ---------------------------------------------------------------------------
+
+def content_hash(doc):
+    if doc.text is not None and not doc.raw.startswith(b"%PDF"):
+        return hashlib.sha256((doc.url + "\n" + doc.text).encode("utf-8")).hexdigest()
+    return hashlib.sha256(doc.raw).hexdigest()
+
+
+def store_document(conn, doc, source_id, raw_dir, keep_raw):
+    """Insert a Document; returns (id, is_new)."""
+    digest = content_hash(doc)
+    row = conn.execute("SELECT id FROM raw_documents WHERE content_hash=?", (digest,)).fetchone()
+    if row:
+        return row["id"], False
+    path = None
+    if keep_raw or doc.text is None:
+        ext = "pdf" if doc.raw.startswith(b"%PDF") else "html"
+        p = Path(raw_dir) / digest[:2] / f"{digest}.{ext}"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(doc.raw)
+        path = p.as_posix()
+    parent_id = None
+    if doc.attachment_of_url:
+        r = conn.execute("SELECT id FROM raw_documents WHERE url=? ORDER BY id DESC LIMIT 1",
+                         (doc.attachment_of_url,)).fetchone()
+        parent_id = r["id"] if r else None
+    rule = json.dumps(rules.classify(doc.item_title, doc.text or ""), ensure_ascii=False) if doc.item_title else None
+    cur = conn.execute(
+        """INSERT INTO raw_documents(source_id, url, content_hash, doc_type, title, org, department, published_at,
+           retrieved_at, content_type, file_path, text, case_id, meeting_date, body, item_title, case_history,
+           attachment_of, rule_result) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (source_id, doc.url, digest, doc.doc_type, doc.title, doc.org, doc.department, doc.published_at,
+         db.now(), doc.content_type, path, doc.text, doc.case_id, doc.meeting_date, doc.body, doc.item_title,
+         json.dumps(doc.case_history, ensure_ascii=False) if doc.case_history else None, parent_id, rule))
+    return cur.lastrowid, True
+
+
+def _permanent(exc):
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    return status in (404, 410) or "allowlist" in str(exc)
+
+
+# --- run ---------------------------------------------------------------------------------
+
+def run(conn, limit=300, get=None, sources_dir="config/sources", raw_dir=Path("data/raw"),
+        time_budget_s=None, configs=None, keep_raw=None):
+    """Drain up to `limit` queue rows. `get(hosts, url) -> (final_url, content_type, raw)`
+    defaults to genesis.fetch.get. `configs` (list of dicts) overrides `sources_dir`;
+    `keep_raw` overrides the per-source flag."""
     get = get or fetch.get
-    seeds = list(helsinki.SOURCES if seeds is None else seeds)
-    raw_dir = Path(raw_dir)
-    source_ids = ensure_sources(conn, seeds)
-    state = load_frontier(conn, legacy_frontier)
-
-    fetched = {}   # final url -> (content_type, raw)
-    labels = {}    # link target -> label seen on the linking page
-    parents = {}   # link target -> page that linked to it
-
-    def capture_get(city, url):
-        final, ctype, raw = get(city, url)
-        fetched[final] = (ctype, raw)
-        return final, ctype, raw
-
-    def capture_parse(url, ctype, raw):
-        text, links = fetch.parse(url, ctype, raw)
-        for target, label in links:
-            if label and target not in labels:
-                labels[target] = " ".join(label.split())
-            parents.setdefault(target, url)
-        return text, links
-
-    docs, health, new_state = helsinki.collect(capture_get, capture_parse, fetch.permitted, limit, state, seeds=seeds)
-    # Scanned PDFs have no text layer; keep them so step 2 can mark them needs_ocr.
-    by_url = {d["url"]: d for d in docs}
-    for url in health.get("empty_documents", []):
-        if url not in by_url and url in fetched and is_pdf(*fetched[url]):
-            by_url[url] = {"url": url, "text": "", "source_type": helsinki.route(url) or "attachment"}
-
-    meta_cache = {}
-    def page_meta(url):
-        if url not in meta_cache:
-            ctype, raw = fetched.get(url, ("", b""))
-            meta_cache[url] = html_meta(raw, ctype) if raw and not is_pdf(ctype, raw) else (None, None, None)
-        return meta_cache[url]
-
-    def source_for(url):
-        seen = set()
-        while url and url not in seen:
-            if url in source_ids:
-                return source_ids[url]
-            seen.add(url); url = parents.get(url)
-        return None
-
-    new = dup = 0
-    errors = list(health.get("errors", []))
-    for url, d in by_url.items():
-        if url not in fetched:
-            continue
-        ctype, raw = fetched[url]
-        digest = hashlib.sha256(raw).hexdigest()
-        if conn.execute("SELECT 1 FROM raw_documents WHERE content_hash=?", (digest,)).fetchone():
-            dup += 1
-            continue
-        pdf = is_pdf(ctype, raw)
-        if pdf:
-            label = re.sub(r"^\d+\.\s*", "", labels.get(url, "")).strip()
-            if re.fullmatch(r"(lataa )?tulostusversio.*|.*\(pdf\)", label, re.I):
-                label = ""
-            title = label or pdf_title(raw) or unquote(urlsplit(url).path.rsplit("/", 1)[-1])
-            department = page_meta(parents[url])[1] if url in parents else None
-            published = None
-        else:
-            title, department, published = page_meta(url)
+    started = time.monotonic()
+    configs = load_configs(sources_dir) if configs is None else configs
+    load_all()
+    adapters, source_ids, config_errors = {}, {}, []
+    for cfg in configs:
         try:
-            path = raw_dir / digest[:2] / f"{digest}.{'pdf' if pdf else 'html'}"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(raw)
-            conn.execute(
-                """INSERT INTO raw_documents(source_id, url, content_hash, doc_type, title, org, department,
-                   published_at, retrieved_at, content_type, file_path) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-                (source_for(url), url, digest, doc_type(d.get("source_type"), url, title, d.get("text"), labels.get(url, "")),
-                 title, ORG, department, published, db.now(), ctype, path.as_posix()))
-            new += 1
-        except OSError as exc:
-            errors.append({"url": url, "error": f"could not store raw document: {exc}"})
-    db.set_state(conn, STATE_KEY, new_state)
+            a = make_adapter(cfg)
+        except Exception as exc:          # one broken config must not stop the other sources
+            config_errors.append({"config": cfg.get("_file") or cfg.get("adapter"), "error": f"{type(exc).__name__}: {exc}"})
+            continue
+        adapters[a.name] = a
+        source_ids[a.name] = ensure_source(conn, a)
+    stats = {"fetched": 0, "by_kind": {}, "new_documents": 0, "duplicates": 0, "documents_by_type": {},
+             "enqueued": 0, "seeded": 0, "refreshed": 0, "retried": 0, "errors": [], "error_count": 0,
+             "parse_failures": 0, "gave_up": 0, "rule_kept": 0, "rule_dropped": 0, "adapters": list(adapters)}
+    if config_errors:
+        stats["config_errors"] = config_errors
+    if not adapters:
+        stats["note"] = f"no enabled source configs in {sources_dir}"
+        stats["backlog"] = backlog(conn)
+        return stats
+    for a in adapters.values():
+        stats["seeded"] += enqueue(conn, a, a.seeds())
+    stats["refreshed"], stats["retried"] = requeue(conn, adapters)
     conn.commit()
-    stats = {"visited": health["visited"], "new_documents": new, "duplicates": dup, "errors": errors}
-    for k in ("candidate_documents", "truncated", "coverage_status", "source_types", "pending_urls",
-              "decision_documents", "meeting_documents", "note"):
-        stats[k] = health.get(k)
-    stats["empty_documents"] = len(health.get("empty_documents", []))
+
+    names = list(adapters)
+    since_commit = 0
+    while stats["fetched"] < limit:
+        if time_budget_s is not None and time.monotonic() - started > time_budget_s:
+            stats["note"] = "time budget reached"
+            break
+        row = _next_row(conn, names)
+        if row is None:
+            break
+        adapter = adapters[row["adapter"]]
+        item = dict(row)
+        item.pop("rid", None)
+        item["meta"] = json.loads(row["meta"] or "{}")
+        refresh_days = item["meta"].pop(REFRESH_KEY, None)
+        stats["fetched"] += 1
+        stats["by_kind"][row["kind"]] = stats["by_kind"].get(row["kind"], 0) + 1
+        try:
+            if not fetch.permitted(adapter.hosts, row["url"]):
+                raise ValueError("outside official source allowlist")
+            final, ctype, raw = get(adapter.hosts, row["url"])
+        except Exception as exc:
+            _fail(conn, stats, row, exc, give_up=_permanent(exc))
+            continue
+        try:
+            result = adapter.handle(item, Fetched(final, ctype or "", raw))
+        except Exception as exc:
+            stats["parse_failures"] += 1
+            _fail(conn, stats, row, exc, give_up=row["attempts"] + 1 >= MAX_ATTEMPTS, prefix="parse: ")
+            continue
+        keep_raw_src = adapter.config.get("keep_raw", False) if keep_raw is None else keep_raw
+        try:
+            for doc in result.documents:
+                _, is_new = store_document(conn, doc, source_ids[adapter.name], raw_dir, keep_raw_src)
+                if is_new:
+                    stats["new_documents"] += 1
+                    stats["documents_by_type"][doc.doc_type] = stats["documents_by_type"].get(doc.doc_type, 0) + 1
+                    if doc.item_title:
+                        kept = rules.keep_item(doc.item_title, doc.text or "")[0]
+                        stats["rule_kept" if kept else "rule_dropped"] += 1
+                else:
+                    stats["duplicates"] += 1
+        except OSError as exc:
+            _fail(conn, stats, row, exc, give_up=False, prefix="store: ")
+            continue
+        stats["enqueued"] += enqueue(conn, adapter, result.enqueue, parent_url=final)
+        override = getattr(result, "refresh_after_days", None)
+        days = refresh_days if override is None else override
+        conn.execute("UPDATE crawl_queue SET status='done', fetched_at=?, refresh_after=?, last_error=NULL"
+                     " WHERE url=?", (db.now(), _later(days), row["url"]))
+        since_commit += 1
+        if since_commit >= COMMIT_EVERY:
+            conn.commit()
+            since_commit = 0
+    conn.commit()
+    elapsed = time.monotonic() - started
+    stats["elapsed_s"] = round(elapsed, 1)
+    stats["docs_per_second"] = round(stats["new_documents"] / elapsed, 3) if elapsed > 0 else None
+    stats["fetches_per_second"] = round(stats["fetched"] / elapsed, 3) if elapsed > 0 else None
+    stats["backlog"] = backlog(conn)
+    stats["queue_pending"] = stats["backlog"]["pending"]
     return stats
+
+
+def _fail(conn, stats, row, exc, give_up, prefix=""):
+    attempts = row["attempts"] + 1
+    msg = f"{prefix}{type(exc).__name__}: {exc}"[:500] if prefix else (str(exc) or type(exc).__name__)[:500]
+    if give_up:
+        attempts = max(attempts, MAX_ATTEMPTS)
+    if attempts >= MAX_ATTEMPTS:
+        stats["gave_up"] += 1
+    conn.execute("UPDATE crawl_queue SET status='error', attempts=?, last_error=?, fetched_at=? WHERE url=?",
+                 (attempts, msg, db.now(), row["url"]))
+    stats["error_count"] += 1
+    if len(stats["errors"]) < MAX_ERRORS_LISTED:
+        stats["errors"].append({"url": row["url"], "kind": row["kind"], "error": msg})

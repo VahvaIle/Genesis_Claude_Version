@@ -1,0 +1,42 @@
+{
+  "adapter": "helsinki_ahjo",
+  "org": "City of Helsinki",
+  "source_url": "https://paatokset.hel.fi/fi/paattajat",
+  "enabled": true,
+  "from_year": 2023,
+  "to_year": null,
+  "keep_raw": false,
+  "attachments": true,
+  "follow_history": true,
+  "skip_dropped_items": false,
+  "bodies": [
+    {"slug": "kaupunginvaltuusto", "name": "Kaupunginvaltuusto"},
+    {"slug": "kaupunginhallitus", "name": "Kaupunginhallitus"},
+    {"slug": "kaupunginhallituksen-konsernijaosto", "name": "Kaupunginhallituksen konsernijaosto"},
+    {"slug": "kaupunginhallituksen-elinkeinojaosto", "name": "Kaupunginhallituksen elinkeinojaosto"},
+    {"slug": "kasvatus-ja-koulutuslautakunta", "name": "Kasvatus- ja koulutuslautakunta"},
+    {"slug": "kaupunkiymparistolautakunta", "name": "Kaupunkiympäristölautakunta"},
+    {"slug": "kaupunkiymparistolautakunnan-rakennusten-ja-yleisten-alueiden-jaosto", "name": "Kaupunkiympäristölautakunnan rakennusten ja yleisten alueiden jaosto"},
+    {"slug": "kulttuuri-ja-vapaa-aikalautakunta", "name": "Kulttuuri- ja vapaa-aikalautakunta"},
+    {"slug": "kulttuuri-ja-vapaa-aikalautakunnan-liikuntajaosto", "name": "Kulttuuri- ja vapaa-aikalautakunnan liikuntajaosto"},
+    {"slug": "sosiaali-terveys-ja-pelastuslautakunta", "name": "Sosiaali-, terveys- ja pelastuslautakunta"},
+    {"slug": "sosiaali-terveys-ja-pelastuslautakunnan-pelastusjaosto", "name": "Sosiaali-, terveys- ja pelastuslautakunnan pelastusjaosto"},
+    {"slug": "rakentamispalveluliikelaitoksen-johtokunta", "name": "Rakentamispalveluliikelaitoksen johtokunta"},
+    {"slug": "liikenneliikelaitoksen-johtokunta", "name": "Liikenneliikelaitoksen johtokunta"},
+    {"slug": "palvelukeskusliikelaitoksen-johtokunta", "name": "Palvelukeskusliikelaitoksen johtokunta"},
+    {"slug": "taloushallintopalveluliikelaitoksen-johtokunta", "name": "Taloushallintopalveluliikelaitoksen johtokunta"}
+  ],
+  "_notes": {
+    "slugs": "Verified live 2026-11-28 from https://paatokset.hel.fi/fi/paattajat/lautakunnat-ja-johtokunnat.",
+    "optional_bodies": [
+      "kasvatus-ja-koulutuslautakunnan-suomenkielinen-jaosto (mostly individual school matters)",
+      "kasvatus-ja-koulutuslautakunnan-ruotsinkielinen-jaosto",
+      "kulttuuri-ja-vapaa-aikalautakunnan-kulttuuri-ja-kirjastojaosto",
+      "kulttuuri-ja-vapaa-aikalautakunnan-nuorisojaosto",
+      "tyollisyyspalveluliikelaitoksen-johtokunta",
+      "kaupunkiymparistolautakunnan-ymparisto-ja-lupajaosto (permits; not projects)"
+    ],
+    "officials": "Future extension: officials' decisions (viranhaltijapäätökset) are listed per organisation unit under /fi/paattajat/selaa-paattajia/<unit-code> (e.g. U50 Keskushallinto, U480400 Kulttuurin ja vapaa-ajan toimiala). They are numerous (thousands per year) and use the same /fi/asia/<case>/<uuid> item pages, so the item handler already parses them; they are reached today only through the decision history of a kept case (follow_history).",
+    "languages": "Swedish/English variants of the same meetings exist at /sv/beslutsfattare/<sv-slug>/dokumenter/<id> and /en/decisionmakers/<en-slug>/documents/<id>; only Finnish is crawled (the sv/en pages duplicate content)."
+  }
+}

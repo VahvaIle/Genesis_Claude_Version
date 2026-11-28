@@ -238,5 +238,100 @@ class RunTests(unittest.TestCase):
         self.assertEqual(chunk["language"], "fi")
 
 
+ITEM_TEXT = """Koulun perusparannuksen hankesuunnitelma
+Kaupunginhallitus kokous 42, 23.11.2026, 16. / 845 §
+Diaarinumero HEL 2026-006394
+
+Päätösehdotus
+{proposal}
+
+Esittelijän perustelut
+Rahoitus
+{reasons}
+
+Päätöshistoria
+Kasvatus- ja koulutuslautakunta 20.10.2026 § 436
+Päätös
+{history1}
+Kaupunkiympäristölautakunnan rakennusten ja yleisten alueiden jaosto 29.10.2026 § 120
+Esitys
+{history2}
+
+Esittelijä
+Jukka-Pekka Ujula, Kansliapäällikkö"""
+
+
+class ItemSplitTests(unittest.TestCase):
+    def test_short_item_is_one_chunk(self):
+        text = ITEM_TEXT.format(proposal="Kaupunginhallitus esittää hyväksyttäväksi.", reasons="Hanke maksaa 5 milj. euroa.",
+                                history1="Lautakunta puolsi.", history2="Jaosto esitti.")
+        chunks = read.chunk_document(text, "decision", "Koulun perusparannuksen hankesuunnitelma",
+                                     "Koulun perusparannuksen hankesuunnitelma")
+        self.assertEqual(len(chunks), 1)
+        self.assertEqual(chunks[0]["section_title"], "Koulun perusparannuksen hankesuunnitelma")
+        self.assertEqual(chunks[0]["text"], text)
+        self.assertIsNone(chunks[0]["page"])
+
+    def test_long_item_split_on_section_headings(self):
+        para = "Kaupunginhallitus hyväksyy hankkeen ja sen kustannukset ovat noin viisi miljoonaa euroa. "
+        text = ITEM_TEXT.format(proposal=para * 40, reasons=(para * 20 + "\n") * 8, history1=para * 100, history2=para * 100)
+        chunks = read.split_item(text, "Koulun hankesuunnitelma")
+        titles = [c["section_title"] for c in chunks]
+        self.assertTrue(all(len(c["text"]) <= read.MAX_CHARS for c in chunks))
+        self.assertEqual(titles[0], "Koulun hankesuunnitelma")                    # header + Päätösehdotus
+        self.assertTrue(any(t.startswith("Koulun hankesuunnitelma / Esittelijän perustelut") for t in titles))
+        self.assertIn("Koulun hankesuunnitelma / Päätöshistoria", titles)        # heading + first earlier handling
+        self.assertTrue(any("rakennusten ja yleisten alueiden jaosto 29.10.2026 § 120" in t for t in titles))
+        # "Päätös" inside the history does not start a new section; nothing is lost.
+        self.assertFalse(any(t.endswith("/ Päätös") for t in titles))
+        joined = "\n".join(c["text"] for c in chunks)
+        for line in ("Diaarinumero HEL 2026-006394", "Rahoitus", "Jukka-Pekka Ujula, Kansliapäällikkö"):
+            self.assertIn(line, joined)
+        self.assertEqual([c["seq"] for c in chunks], list(range(len(chunks))))
+
+    def test_tables_hook_used_for_budget_books(self):
+        fake = [{"section_title": "Investointiohjelma / Rakennukset", "text": "Koulu X | 2027 | 1 000", "page": 12}]
+        with patch("genesis.tables.split_investment_tables", return_value=fake, create=True):
+            chunks = read.chunk_document("[page 12]\nKoulu X | 2027 | 1 000", "investment_programme", "Talousarvio")
+        self.assertEqual([(c["section_title"], c["page"]) for c in chunks], [("Investointiohjelma / Rakennukset", 12)])
+        with patch("genesis.tables.split_investment_tables", return_value=[], create=True):
+            chunks = read.chunk_document("[page 3]\n" + "Investointikohde | 2027 | 1 500 000\n" * 5, "budget", "Talousarvio")
+        self.assertEqual(chunks[0]["page"], 3)                                     # fallback: generic split
+
+
+class PreExtractedRunTests(unittest.TestCase):
+    def setUp(self):
+        self.conn = db.connect(":memory:")
+
+    def tearDown(self):
+        self.conn.close()
+
+    def add(self, url, text, doc_type="decision", item_title=None, rule=None):
+        return self.conn.execute(
+            "INSERT INTO raw_documents(url, content_hash, doc_type, title, org, retrieved_at, content_type, text,"
+            " item_title, rule_result) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (url, url, doc_type, item_title, "City of Helsinki", db.now(), "text/html", text, item_title, rule)).lastrowid
+
+    def test_text_used_without_file_and_rule_dropped_skipped(self):
+        kept = self.add("https://paatokset.hel.fi/fi/asia/a", ITEM_TEXT.format(
+            proposal="Esitetään hyväksyttäväksi hankesuunnitelma.", reasons="Kustannukset 5 milj. euroa.",
+            history1="Puollettiin.", history2="Esitettiin."), item_title="Koulun perusparannuksen hankesuunnitelma",
+            rule='{"keep": true, "reason": "keep:project_term", "project": true}')
+        dropped = self.add("https://paatokset.hel.fi/fi/asia/b", "Kokouksen laillisuus\nPäätös\nTodettiin laillinen.",
+                           item_title="Kokouksen laillisuus", rule='{"keep": false, "reason": "drop:meeting_formality"}')
+        pdf = self.add("https://ahjojulkaisu.hel.fi/x.pdf", "[page 1]\nHankesuunnitelma\n[page 2]\nKustannusarvio 5 milj. euroa",
+                       doc_type="attachment")
+        stats = read.run(self.conn)
+        self.assertEqual((stats["documents"], stats["skipped_by_rule"], stats["pre_extracted"], stats["errors"]),
+                         (3, 1, 2, []))
+        count = lambda d: self.conn.execute("SELECT COUNT(*) FROM document_chunks WHERE document_id=?", (d,)).fetchone()[0]
+        self.assertEqual((count(kept), count(dropped)), (1, 0))
+        self.assertGreaterEqual(count(pdf), 1)
+        page = self.conn.execute("SELECT page FROM document_chunks WHERE document_id=? ORDER BY seq", (pdf,)).fetchone()[0]
+        self.assertEqual(page, 1)
+        rows = self.conn.execute("SELECT read_at, read_error, text FROM raw_documents").fetchall()
+        self.assertTrue(all(r["read_at"] and r["read_error"] is None and r["text"] for r in rows))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -7,8 +7,16 @@ page holds one item plus its earlier treatments by other bodies
 boundaries; budgets and other long unstructured text are split by page /
 heading into chunks of at most MAX_CHARS with a small overlap. Text is never
 dropped: only whitespace is normalised and empty chunks are skipped.
+
+Documents collected by an adapter already carry clean text (raw_documents.text):
+it is used as is. An item page (doc_type decision/agenda with item_title) is one
+agenda item: one chunk if it fits MAX_CHARS, else split at its section headings
+(`split_item`). Budgets / investment programmes use genesis.tables when present.
+Documents dropped by the title rules (rule_result keep=false) are marked read
+without chunks, so they never reach the AI steps.
 No AI is used here.
 """
+import json
 import re
 import shutil
 from pathlib import Path
@@ -301,25 +309,130 @@ def extract_text(raw, content_type, url=""):
     return text, None if text.strip() else "empty_text"
 
 
-def run(conn, limit=None):
-    sql = "SELECT id, url, file_path, content_type, doc_type, title FROM raw_documents WHERE read_at IS NULL ORDER BY id"
-    rows = conn.execute(sql + (" LIMIT ?" if limit else ""), ((limit,) if limit else ())).fetchall()
-    stats = {"documents": 0, "chunks": 0, "needs_ocr": 0, "errors": []}
-    for row in rows:
-        error, text, chunks = None, None, []
+# --- item pages (paatokset.hel.fi via genesis/adapters/helsinki_ahjo.py) ------------------
+
+ITEM_TYPES = {"decision", "agenda"}
+# Top-level sections of an item page, as the adapter writes them (one heading per line).
+ITEM_SECTIONS = (r"Päätös|Päätösehdotus|Esitys|Esittelijän perustelut|Käsittely|Toimivalta|Lausunto|"
+                 r"Päätöshistoria|Esittelijä|Lisätietojen antaja|Liitteet|"
+                 r"Beslut|Beslutsförslag|Framställning|Föredragandens motiveringar|Behandling|Beslutshistoria")
+ITEM_SECTION = re.compile(rf"^(?:{ITEM_SECTIONS})$")
+HISTORY_HEADINGS = {"Päätöshistoria", "Beslutshistoria"}
+
+
+def split_item(text, item_title):
+    """One chunk per item page if it fits MAX_CHARS; else split at the section headings
+    (and, inside "Päätöshistoria", at each earlier handling "<body> dd.mm.yyyy § N"), packing
+    adjacent sections up to MAX_CHARS. section_title = "<item title> / <first heading>"."""
+    text = _squash((text or "").replace("\r\n", "\n"))
+    title = (item_title or "").strip() or next((l.strip()[:200] for l in text.split("\n") if l.strip()), None)
+    if not _content_len(text):
+        return []
+    if len(text) <= MAX_CHARS:
+        return [{"seq": 0, "section_title": title, "text": text, "page": None, "language": detect_language(text)}]
+    lines = text.split("\n")
+    cuts, in_history = [0], False
+    for i, l in enumerate(lines[1:], 1):
+        s = l.strip()
+        if ITEM_SECTION.match(s) and not in_history:
+            cuts.append(i)
+            in_history = s in HISTORY_HEADINGS
+        elif in_history and (m := SECONDARY.match(l)) and SECONDARY_BODY.search(m.group("body")):
+            cuts.append(i)
+    cuts.append(len(lines))
+    segs = [("\n".join(lines[a:b]), lines[a].strip() if a else None) for a, b in zip(cuts, cuts[1:]) if a < b]
+    packed = []
+    for seg, head in segs:
+        if packed and len(packed[-1][0]) + len(seg) + 1 <= MAX_CHARS:
+            packed[-1][0] += "\n" + seg
+        else:
+            packed.append([seg, head])
+    chunks = []
+    for seg, head in packed:
+        st = f"{title} / {head}" if head and title else (title or head)
+        for a, b, t in _size_split(seg, st, lambda o: None):
+            piece = _squash(seg[a:b])
+            if _content_len(piece):
+                chunks.append({"section_title": t, "text": piece, "page": None, "language": detect_language(piece)})
+    for seq, c in enumerate(chunks):
+        c["seq"] = seq
+    return chunks
+
+
+def split_tables(text, doc_type, title):
+    """Budget / investment programme books: genesis.tables.split_investment_tables if available
+    (owned by another step), else the generic size-based split."""
+    try:
+        from genesis import tables
+        fn = getattr(tables, "split_investment_tables", None)
+    except ImportError:
+        fn = None
+    if fn is not None:
         try:
-            raw = Path(row["file_path"]).read_bytes() if row["file_path"] else None
-            if raw is None:
-                error = "missing file: no file_path"
-        except OSError as exc:
-            raw, error = None, f"missing file: {exc}"
-        if raw is not None:
+            parts = fn(text) or []
+        except Exception:
+            parts = []
+        chunks = []
+        for p in parts:
+            t = _squash(p.get("text") or "")
+            if _content_len(t):
+                chunks.append({"seq": len(chunks), "section_title": p.get("section_title") or title, "text": t,
+                               "page": p.get("page"), "language": detect_language(t)})
+        if chunks:
+            return chunks
+    return split_chunks(text, doc_type, title)
+
+
+def chunk_document(text, doc_type, title=None, item_title=None):
+    """Pick the chunking strategy for a document's text."""
+    if doc_type in ITEM_TYPES and item_title:
+        return split_item(text, item_title)
+    if doc_type in NO_ITEM_TYPES:
+        return split_tables(text, doc_type, title)
+    return split_chunks(text, doc_type, title)
+
+
+def rule_dropped(rule_result):
+    try:
+        r = json.loads(rule_result) if isinstance(rule_result, str) else rule_result
+    except ValueError:
+        return False
+    return isinstance(r, dict) and r.get("keep") is False
+
+
+def run(conn, limit=None):
+    """Chunk unread documents. Text the collector already stored is used as is (no re-parse);
+    otherwise the raw file is parsed (PDF / HTML / OCR). Documents the title rules dropped
+    (rule_result keep=false) get read_at but no chunks: they never reach the AI steps."""
+    sql = ("SELECT id, url, file_path, content_type, doc_type, title, text, item_title, rule_result"
+           " FROM raw_documents WHERE read_at IS NULL ORDER BY id")
+    rows = conn.execute(sql + (" LIMIT ?" if limit else ""), ((limit,) if limit else ())).fetchall()
+    stats = {"documents": 0, "chunks": 0, "needs_ocr": 0, "skipped_by_rule": 0, "pre_extracted": 0, "errors": []}
+    for row in rows:
+        error, text, chunks = None, row["text"], []
+        if rule_dropped(row["rule_result"]):
+            stats["skipped_by_rule"] += 1
+        elif text and text.strip():
+            stats["pre_extracted"] += 1
             try:
-                text, error = extract_text(raw, row["content_type"], row["url"])
-                if error is None:
-                    chunks = split_chunks(text, row["doc_type"], row["title"])
+                chunks = chunk_document(text, row["doc_type"], row["title"], row["item_title"])
             except Exception as exc:
                 error = f"{type(exc).__name__}: {exc}"
+        else:
+            text = None
+            try:
+                raw = Path(row["file_path"]).read_bytes() if row["file_path"] else None
+                if raw is None:
+                    error = "missing file: no file_path"
+            except OSError as exc:
+                raw, error = None, f"missing file: {exc}"
+            if raw is not None:
+                try:
+                    text, error = extract_text(raw, row["content_type"], row["url"])
+                    if error is None:
+                        chunks = chunk_document(text, row["doc_type"], row["title"], row["item_title"])
+                except Exception as exc:
+                    error = f"{type(exc).__name__}: {exc}"
         if error == "needs_ocr":
             stats["needs_ocr"] += 1
         elif error:

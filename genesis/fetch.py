@@ -24,15 +24,26 @@ SESSION.headers.update({"User-Agent":"GenesisAI/0.1 (public municipal decision r
 MAX_BYTES = 25_000_000
 
 
-def permitted(city, url):
+def allowed_hosts(scope):
+    """`scope` is a city name from HOSTS (legacy API) or an iterable of host names (adapters)."""
+    if isinstance(scope, str):
+        return HOSTS[scope]
+    return set(scope)
+
+
+def permitted(scope, url):
+    """True for https URLs (no credentials) whose host is on the allowlist of `scope`
+    (a city name such as "Helsinki", or an adapter's host set)."""
     p = urlsplit(url)
-    return p.scheme == "https" and p.hostname in HOSTS[city] and not p.username and not p.password
+    return p.scheme == "https" and p.hostname in allowed_hosts(scope) and not p.username and not p.password
 
 
-def get(city, url):
-    """Return (final_url, content_type, raw_bytes). Raises ValueError outside the allowlist."""
+def get(scope, url):
+    """Return (final_url, content_type, raw_bytes). Raises ValueError outside the allowlist.
+    `scope` is a city name (legacy) or a host set; every redirect hop is re-checked."""
+    hosts = allowed_hosts(scope)
     for _ in range(5):
-        if not permitted(city, url): raise ValueError("outside official source allowlist")
+        if not permitted(hosts, url): raise ValueError("outside official source allowlist")
         time.sleep(.4)
         with SESSION.get(url, timeout=(10,40), stream=True, allow_redirects=False) as r:
             if r.is_redirect:
