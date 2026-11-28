@@ -1,20 +1,38 @@
 name: Municipal project radar
 on:
+  pull_request:
   workflow_dispatch:
     inputs:
       discovery_only:
         description: Discover documents without AI charges
         type: boolean
         default: true
+      limit:
+        description: Maximum URLs to visit
+        type: number
+        default: 120
   schedule:
-    - cron: '17 6 * * 1'
+    - cron: '17 6 * * *'
 permissions:
-  contents: write
+  contents: read
 concurrency:
-  group: municipal-radar
+  group: municipal-radar-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - run: python -m unittest -v
   radar:
+    if: github.event_name != 'pull_request'
+    needs: tests
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -23,16 +41,16 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install -r requirements.txt
-      - run: python -m unittest -v
       - name: Discover or extract
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           DISCOVERY_ONLY: ${{ inputs.discovery_only }}
+          LIMIT: ${{ inputs.limit || 120 }}
         run: |
           if [ "$DISCOVERY_ONLY" = "true" ] || [ -z "$OPENAI_API_KEY" ]; then
-            python agent.py --discover-only
+            python agent.py --city Helsinki --limit "$LIMIT" --discover-only
           else
-            python agent.py
+            python agent.py --city Helsinki --limit "$LIMIT"
           fi
       - name: Upload report
         if: always()
@@ -41,12 +59,12 @@ jobs:
           name: genesis-report
           path: output/
       - name: Persist evidence
-        if: success()
+        if: success() && github.ref == 'refs/heads/main'
         run: |
-          if [ -f output/projects.json ]; then
+          if [ -f output/projects.json ] && [ -f output/helsinki_frontier.json ] && [ "${{ inputs.discovery_only }}" != "true" ]; then
             git config user.name "genesis-ai[bot]"
             git config user.email "genesis-ai[bot]@users.noreply.github.com"
-            git add output/projects.json output/processed.json output/report.md output/health.json
+            git add output/projects.json output/processed.json output/report.md output/health.json output/helsinki_frontier.json
             git diff --cached --quiet || git commit -m "Update municipal project timelines"
             git push
           fi
