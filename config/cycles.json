@@ -1,0 +1,206 @@
+{
+  "_note": "PRIORS for genesis/engagement.py - editable. Durations are typical Finnish (Helsinki) public project cycles in MONTHS, written down from how Helsinki building projects usually progress (tarveselvitys -> hankesuunnitelma 12-24 months; hankesuunnitelma approval -> construction tender 6-12 months; design procured soon after the needs assessment, before the project plan; IT systems: need -> procurement 6-18 months). They are starting assumptions, not facts: calibrate() replaces a duration with the empirical median of comparable projects in the database once n >= calibration.min_n. See docs/ENGAGEMENT.md.",
+
+  "calibration": {
+    "_note": "Empirical medians (confirmed milestone dates of projects in the same category) replace priors when at least min_n projects provide the pair.",
+    "min_n": 5
+  },
+
+  "milestones": {
+    "_note": "Milestone vocabulary. procurement=true: a tender a supplier can bid in. implies_earlier=true: a confirmed occurrence means every earlier milestone in the category chain has passed too (e.g. an approved project plan means the design was procured).",
+    "need_identified":           {"label": "Need identified",              "fi": "tarve tunnistettu / aloite / tilatarve",            "procurement": false, "implies_earlier": false},
+    "needs_assessment_approved": {"label": "Needs assessment approved",    "fi": "tarveselvitys hyväksytty",                          "procurement": false, "implies_earlier": true},
+    "design_procurement":        {"label": "Design procurement",           "fi": "suunnittelun hankinta (pääsuunnittelija, suunnitteluryhmä)", "procurement": true,  "implies_earlier": true},
+    "project_plan_approved":     {"label": "Project plan approved",        "fi": "hankesuunnitelma / katusuunnitelma hyväksytty",     "procurement": false, "implies_earlier": true},
+    "budget_allocated":          {"label": "Budget allocated",             "fi": "määräraha talousarviossa / investointiohjelmassa",  "procurement": false, "implies_earlier": false},
+    "procurement_decision":      {"label": "Decision to procure",          "fi": "hankintapäätös käynnistää kilpailutus / hankintavaltuudet", "procurement": false, "implies_earlier": true},
+    "construction_procurement":  {"label": "Construction procurement",     "fi": "urakan kilpailutus",                                "procurement": true,  "implies_earlier": true},
+    "it_procurement":            {"label": "IT / ICT procurement",         "fi": "tietojärjestelmän tai ICT-hankinnan kilpailutus",   "procurement": true,  "implies_earlier": true},
+    "service_procurement":       {"label": "Service procurement",          "fi": "palvelun kilpailutus",                              "procurement": true,  "implies_earlier": true},
+    "implementation_start":      {"label": "Implementation start",         "fi": "rakentaminen / käyttöönotto alkaa",                 "procurement": false, "implies_earlier": true},
+    "completion":                {"label": "Completion",                   "fi": "valmistuminen / käyttöönotto",                      "procurement": false, "implies_earlier": true}
+  },
+
+  "categories": {
+    "_note": "Per project category: the procurement that 'the procurement' means (default_procurement), a complexity factor for lead times, and the milestone chain as a tree: each step is 'after' its parent by min/typical/max months. need_identified is the root (offset 0).",
+    "education_building": {
+      "default_procurement": "construction_procurement",
+      "complexity": 1.0,
+      "steps": {
+        "needs_assessment_approved": {"after": "need_identified",           "months": {"min": 4, "typical": 9,  "max": 15}},
+        "design_procurement":        {"after": "needs_assessment_approved", "months": {"min": 1, "typical": 3,  "max": 6}},
+        "project_plan_approved":     {"after": "design_procurement",        "months": {"min": 9, "typical": 15, "max": 21}},
+        "budget_allocated":          {"after": "project_plan_approved",     "months": {"min": 0, "typical": 3,  "max": 5}},
+        "procurement_decision":      {"after": "budget_allocated",          "months": {"min": 2, "typical": 4,  "max": 5}},
+        "construction_procurement":  {"after": "procurement_decision",      "months": {"min": 1, "typical": 2,  "max": 2}},
+        "implementation_start":      {"after": "construction_procurement",  "months": {"min": 2, "typical": 4,  "max": 6}},
+        "it_procurement":            {"after": "implementation_start",      "months": {"min": 6, "typical": 12, "max": 18}},
+        "completion":                {"after": "implementation_start",      "months": {"min": 12, "typical": 24, "max": 36}}
+      }
+    },
+    "health_social_building": {
+      "default_procurement": "construction_procurement",
+      "complexity": 1.15,
+      "steps": {
+        "needs_assessment_approved": {"after": "need_identified",           "months": {"min": 6, "typical": 12, "max": 18}},
+        "design_procurement":        {"after": "needs_assessment_approved", "months": {"min": 1, "typical": 3,  "max": 6}},
+        "project_plan_approved":     {"after": "design_procurement",        "months": {"min": 12, "typical": 18, "max": 24}},
+        "budget_allocated":          {"after": "project_plan_approved",     "months": {"min": 0, "typical": 3,  "max": 6}},
+        "procurement_decision":      {"after": "budget_allocated",          "months": {"min": 2, "typical": 4,  "max": 6}},
+        "construction_procurement":  {"after": "procurement_decision",      "months": {"min": 1, "typical": 2,  "max": 3}},
+        "implementation_start":      {"after": "construction_procurement",  "months": {"min": 2, "typical": 4,  "max": 6}},
+        "it_procurement":            {"after": "implementation_start",      "months": {"min": 9, "typical": 15, "max": 24}},
+        "completion":                {"after": "implementation_start",      "months": {"min": 18, "typical": 30, "max": 42}}
+      }
+    },
+    "other_building": {"same_as": "education_building", "complexity": 1.0},
+    "housing": {
+      "default_procurement": "construction_procurement",
+      "complexity": 0.9,
+      "steps": {
+        "needs_assessment_approved": {"after": "need_identified",           "months": {"min": 2, "typical": 6,  "max": 12}},
+        "design_procurement":        {"after": "needs_assessment_approved", "months": {"min": 1, "typical": 2,  "max": 4}},
+        "project_plan_approved":     {"after": "design_procurement",        "months": {"min": 6, "typical": 12, "max": 18}},
+        "budget_allocated":          {"after": "project_plan_approved",     "months": {"min": 0, "typical": 2,  "max": 4}},
+        "procurement_decision":      {"after": "budget_allocated",          "months": {"min": 1, "typical": 2,  "max": 4}},
+        "construction_procurement":  {"after": "procurement_decision",      "months": {"min": 1, "typical": 2,  "max": 3}},
+        "implementation_start":      {"after": "construction_procurement",  "months": {"min": 2, "typical": 3,  "max": 6}},
+        "completion":                {"after": "implementation_start",      "months": {"min": 12, "typical": 18, "max": 30}}
+      }
+    },
+    "infrastructure": {
+      "default_procurement": "construction_procurement",
+      "complexity": 1.1,
+      "steps": {
+        "needs_assessment_approved": {"after": "need_identified",           "months": {"min": 3, "typical": 6,  "max": 12}},
+        "design_procurement":        {"after": "needs_assessment_approved", "months": {"min": 1, "typical": 3,  "max": 6}},
+        "project_plan_approved":     {"after": "design_procurement",        "months": {"min": 9, "typical": 15, "max": 24}},
+        "budget_allocated":          {"after": "project_plan_approved",     "months": {"min": 0, "typical": 3,  "max": 9}},
+        "procurement_decision":      {"after": "budget_allocated",          "months": {"min": 1, "typical": 3,  "max": 6}},
+        "construction_procurement":  {"after": "procurement_decision",      "months": {"min": 1, "typical": 2,  "max": 3}},
+        "implementation_start":      {"after": "construction_procurement",  "months": {"min": 1, "typical": 3,  "max": 6}},
+        "completion":                {"after": "implementation_start",      "months": {"min": 6, "typical": 18, "max": 48}}
+      }
+    },
+    "transport": {
+      "default_procurement": "construction_procurement",
+      "complexity": 1.25,
+      "steps": {
+        "needs_assessment_approved": {"after": "need_identified",           "months": {"min": 6, "typical": 12, "max": 24}},
+        "design_procurement":        {"after": "needs_assessment_approved", "months": {"min": 2, "typical": 4,  "max": 9}},
+        "project_plan_approved":     {"after": "design_procurement",        "months": {"min": 12, "typical": 24, "max": 36}},
+        "budget_allocated":          {"after": "project_plan_approved",     "months": {"min": 0, "typical": 6,  "max": 12}},
+        "procurement_decision":      {"after": "budget_allocated",          "months": {"min": 1, "typical": 3,  "max": 6}},
+        "construction_procurement":  {"after": "procurement_decision",      "months": {"min": 1, "typical": 2,  "max": 4}},
+        "implementation_start":      {"after": "construction_procurement",  "months": {"min": 2, "typical": 4,  "max": 9}},
+        "completion":                {"after": "implementation_start",      "months": {"min": 24, "typical": 36, "max": 72}}
+      }
+    },
+    "IT": {
+      "default_procurement": "it_procurement",
+      "complexity": 1.0,
+      "steps": {
+        "needs_assessment_approved": {"after": "need_identified",           "months": {"min": 2, "typical": 4,  "max": 8}},
+        "procurement_decision":      {"after": "needs_assessment_approved", "months": {"min": 2, "typical": 5,  "max": 8}},
+        "it_procurement":            {"after": "procurement_decision",      "months": {"min": 1, "typical": 2,  "max": 3}},
+        "implementation_start":      {"after": "it_procurement",            "months": {"min": 2, "typical": 4,  "max": 9}},
+        "completion":                {"after": "implementation_start",      "months": {"min": 6, "typical": 12, "max": 24}}
+      }
+    },
+    "services": {
+      "default_procurement": "service_procurement",
+      "complexity": 0.9,
+      "steps": {
+        "needs_assessment_approved": {"after": "need_identified",           "months": {"min": 2, "typical": 4,  "max": 9}},
+        "procurement_decision":      {"after": "needs_assessment_approved", "months": {"min": 2, "typical": 4,  "max": 8}},
+        "service_procurement":       {"after": "procurement_decision",      "months": {"min": 1, "typical": 2,  "max": 4}},
+        "implementation_start":      {"after": "service_procurement",       "months": {"min": 2, "typical": 4,  "max": 6}},
+        "completion":                {"after": "implementation_start",      "months": {"min": 12, "typical": 24, "max": 48}}
+      }
+    }
+  },
+
+  "category_aliases": {
+    "_note": "Project categories without their own chain use another category's chain.",
+    "health_social_services": "services",
+    "energy_environment": "infrastructure",
+    "other": "other_building"
+  },
+
+  "stage_milestones": {
+    "_note": "Fallback mapping from a signal's signal_stage to the milestone it evidences at the document date, when no keyword rule matches. '@procurement' = the category's default_procurement.",
+    "need_identified":    {"milestone": "need_identified",           "status": "occurred"},
+    "planning":           {"milestone": "needs_assessment_approved", "status": "occurred"},
+    "budgeted":           {"milestone": "budget_allocated",          "status": "occurred"},
+    "procurement_coming": {"milestone": "procurement_decision",      "status": "occurred"},
+    "tender_open":        {"milestone": "@procurement",              "status": "started"}
+  },
+
+  "lifecycle_passed": {
+    "_note": "Project lifecycle -> milestone that has certainly passed (with every earlier milestone of the chain). Later branches (e.g. a building's fit-out ICT procurement after construction start) stay open.",
+    "tendered": "@procurement",
+    "in_implementation": "implementation_start",
+    "completed": "completion"
+  },
+
+  "timeline_fields": {
+    "_note": "expected_timeline field -> milestone (first one that exists in the category chain).",
+    "planning_start": ["design_procurement", "needs_assessment_approved"],
+    "procurement": ["@procurement"],
+    "completion": ["completion"]
+  },
+
+  "keyword_rules": {
+    "_note": "Ordered: the first rule that matches wins. Regexes, case-insensitive, searched in the agenda item title ('title' + 'text' patterns) and in evidence quotes / summaries ('text' patterns only - a bare noun in a quote is often a reference to the past or the future). milestone null = '@procurement'. status: occurred | decided | started | concluded.",
+    "rules": [
+      {"milestone": "need_identified",          "status": "occurred",  "title": [], "text": ["tarveselvityksen laatiminen", "tarveselvitys(tä)? laaditaan", "tarveselvitystyö", "needs assessment (will be|is being) (prepared|drafted)"]},
+      {"milestone": "construction_procurement", "status": "started",   "title": [], "text": ["urakkatarjouspyyn", "urakan kilpailutus käynnis", "urakkakilpailu", "construction tender (was )?(published|launched)"]},
+      {"milestone": "construction_procurement", "status": "concluded", "title": ["urakoitsijan valinta", "urakan hankinta"], "text": ["urakoitsijan valin", "urakkatarjou", "urakkasopimu", "urakoitsijaksi", "contractor (was )?selected", "construction contract (was )?awarded"]},
+      {"milestone": "design_procurement",       "status": "concluded", "title": ["suunnittelijan valinta", "suunnittelupalvelujen hankinta"], "text": ["suunnittelijan valin", "suunnittelijoiden valin", "pääsuunnittelijaksi", "suunnittelupalvelujen hankin", "designer (was )?selected", "design contract (was )?awarded"]},
+      {"milestone": null,                        "status": "started",   "title": [], "text": ["kilpailutus käynnistetään", "kilpailutus on käynnistetty", "kilpailutus käynnistyi", "tarjouspyyntö (on )?julkaist", "hankinta on käynnistetty", "tender (was |has been )?(published|launched)", "call for tenders"]},
+      {"milestone": null,                        "status": "concluded", "title": ["hankintapäätös", "toimittajan valinta"], "text": ["hankintapäätö", "toimittajan valin", "toimittajaksi", "hyväksy(ä|i) .{0,40}tarjou", "contract (was )?awarded", "supplier (was )?selected"]},
+      {"milestone": "procurement_decision",      "status": "decided",   "title": ["hankinnan käynnistäminen", "hankintavaltuu"], "text": ["oikeut(taa|ti) .{0,80}(hankki|hankinna|kilpailut)", "päätti käynnistää hankinnan", "hankinnan käynnistämi", "hankintavaltuu", "decision to procure", "authori[sz]ed .{0,40}to procure"]},
+      {"milestone": "implementation_start",      "status": "occurred",  "title": [], "text": ["rakennustyöt (ovat )?alka", "rakentaminen (on )?alka", "rakentaminen alkoi", "käyttöönotto (on )?alka", "construction (has )?started"]},
+      {"milestone": "completion",                "status": "occurred",  "title": [], "text": ["valmistui", "otettiin käyttöön", "was completed", "taken into use"]},
+      {"milestone": "project_plan_approved",     "status": "occurred",  "title": ["hankesuunnitelma", "katusuunnitelma"], "text": ["hankesuunnitelma hyväksy", "hankesuunnitelman hyväksy", "hyväksy(ä|i|ttiin) .{0,60}hankesuunnitelman", "katusuunnitelma hyväksy", "project plan (was |is )?approved"]},
+      {"milestone": "needs_assessment_approved", "status": "occurred",  "title": ["tarveselvity"], "text": ["tarveselvity", "needs assessment"]}
+    ]
+  },
+
+  "decided_deadline_patterns": {
+    "_note": "A FUTURE date stated in a document is a source_estimate, unless the evidence wording shows it was decided as a binding deadline -> confirmed.",
+    "patterns": ["päätti(vät)? .{0,60}(aikataulu|määräpäivä|määräaika)", "aikataulu hyväksyttiin", "sitova aikataulu", "määräaika", "binding (deadline|schedule)", "deadline was decided"]
+  },
+
+  "lead_time": {
+    "_note": "lead = service typical x size_factor x complexity_factor, clamped to the service min/max and then to clamp (3-24 months). size by estimated_budget_eur: first band whose upper limit exceeds the budget (null = no limit); unknown budget -> 1.0. complexity = category complexity + bodies_step per decision body beyond bodies_free (max bodies_cap) + long_case_add when the case has run > long_case_months.",
+    "size_bands": [{"below": 1000000, "factor": 0.75}, {"below": 20000000, "factor": 1.0}, {"below": 100000000, "factor": 1.25}, {"below": null, "factor": 1.5}],
+    "bodies_free": 2,
+    "bodies_step": 0.05,
+    "bodies_cap": 0.2,
+    "long_case_months": 24,
+    "long_case_add": 0.1,
+    "clamp": {"min": 3, "max": 24}
+  },
+
+  "window": {
+    "_note": "window = [milestone - lead, milestone - min(end_offset_max_months, lead x end_offset_fraction)]: dialogue must happen before the tender documents are frozen, which is weeks to months before publication.",
+    "end_offset_max_months": 3,
+    "end_offset_fraction": 0.3333
+  },
+
+  "confidence": {
+    "_note": "Base by how the milestone date is known, then adjustments; result clamped to 0.05-0.95.",
+    "base": {"confirmed": 0.85, "source_estimate": 0.7, "system_estimate_calibrated": 0.55, "system_estimate_planned_anchor": 0.5, "system_estimate_prior": 0.35, "unanchored": 0.2},
+    "too_late_explicit": 0.9,
+    "too_late_lifecycle": 0.8,
+    "per_extra_signal": 0.03,
+    "max_signal_bonus": 0.09,
+    "recent_months": 6,
+    "recent_bonus": 0.05,
+    "stale_months": 18,
+    "stale_penalty": 0.2,
+    "postponed_penalty": 0.1,
+    "passed_estimate_penalty": 0.1
+  }
+}

@@ -1,16 +1,140 @@
 {
-  "_note": "PLACEHOLDER catalogue - replace with the company's real services, keywords and references. ids are used in signals.services_needed and in scoring.",
+  "_note": "PLACEHOLDER catalogue - replace with the company's real services, keywords and references. ids are used in signals.services_needed and in scoring. Each service also has 'milestones' (cycles.json milestones it sells into, one opportunity each) and 'lead_time_months' {min,typical,max} used by genesis/engagement.py.",
   "services": [
-    {"id": "architecture", "name": "Architecture and design", "categories": ["education_building", "health_social_building", "other_building", "housing"], "keywords": ["koulu", "päiväkoti", "rakennus", "uudisrakennus", "peruskorjaus"], "references": []},
-    {"id": "construction_management", "name": "Construction and project management", "categories": ["education_building", "health_social_building", "other_building", "infrastructure", "housing"], "keywords": ["rakennuttaminen", "projektinjohto", "urakka"], "references": []},
-    {"id": "IT_infrastructure", "name": "IT infrastructure and networks", "categories": ["IT", "education_building", "health_social_building"], "keywords": ["tietoverkko", "tietojärjestelmä", "ICT"], "references": []},
-    {"id": "software_development", "name": "Software development and digital services", "categories": ["IT", "services", "health_social_services"], "keywords": ["digitalisaatio", "järjestelmä", "sähköinen asiointi"], "references": []},
-    {"id": "consulting", "name": "Advisory and needs assessments", "categories": ["services", "health_social_services", "other"], "keywords": ["tarveselvitys", "selvitys", "palveluverkko"], "references": []}
+    {
+      "id": "architecture",
+      "name": "Architecture and design",
+      "categories": [
+        "education_building",
+        "health_social_building",
+        "other_building",
+        "housing"
+      ],
+      "keywords": [
+        "koulu",
+        "päiväkoti",
+        "rakennus",
+        "uudisrakennus",
+        "peruskorjaus"
+      ],
+      "references": [],
+      "milestones": [
+        "design_procurement"
+      ],
+      "lead_time_months": {
+        "min": 6,
+        "typical": 12,
+        "max": 18
+      }
+    },
+    {
+      "id": "construction_management",
+      "name": "Construction and project management",
+      "categories": [
+        "education_building",
+        "health_social_building",
+        "other_building",
+        "infrastructure",
+        "housing"
+      ],
+      "keywords": [
+        "rakennuttaminen",
+        "projektinjohto",
+        "urakka"
+      ],
+      "references": [],
+      "milestones": [
+        "construction_procurement"
+      ],
+      "lead_time_months": {
+        "min": 6,
+        "typical": 12,
+        "max": 18
+      }
+    },
+    {
+      "id": "IT_infrastructure",
+      "name": "IT infrastructure and networks",
+      "categories": [
+        "IT",
+        "education_building",
+        "health_social_building"
+      ],
+      "keywords": [
+        "tietoverkko",
+        "tietojärjestelmä",
+        "ICT"
+      ],
+      "references": [],
+      "milestones": [
+        "it_procurement"
+      ],
+      "lead_time_months": {
+        "min": 4,
+        "typical": 9,
+        "max": 15
+      }
+    },
+    {
+      "id": "software_development",
+      "name": "Software development and digital services",
+      "categories": [
+        "IT",
+        "services",
+        "health_social_services"
+      ],
+      "keywords": [
+        "digitalisaatio",
+        "järjestelmä",
+        "sähköinen asiointi"
+      ],
+      "references": [],
+      "milestones": [
+        "it_procurement",
+        "service_procurement"
+      ],
+      "lead_time_months": {
+        "min": 4,
+        "typical": 8,
+        "max": 14
+      }
+    },
+    {
+      "id": "consulting",
+      "name": "Advisory and needs assessments",
+      "categories": [
+        "services",
+        "health_social_services",
+        "other"
+      ],
+      "keywords": [
+        "tarveselvitys",
+        "selvitys",
+        "palveluverkko"
+      ],
+      "references": [],
+      "milestones": [
+        "needs_assessment_approved"
+      ],
+      "lead_time_months": {
+        "min": 3,
+        "typical": 6,
+        "max": 10
+      }
+    }
   ],
   "weights": {
     "_note": "PLACEHOLDER relative weight per category used in scoring (0-1)",
-    "education_building": 1.0, "health_social_building": 0.9, "other_building": 0.7, "IT": 0.8,
-    "infrastructure": 0.5, "transport": 0.3, "housing": 0.5, "energy_environment": 0.3,
-    "health_social_services": 0.6, "services": 0.5, "other": 0.2
+    "education_building": 1.0,
+    "health_social_building": 0.9,
+    "other_building": 0.7,
+    "IT": 0.8,
+    "infrastructure": 0.5,
+    "transport": 0.3,
+    "housing": 0.5,
+    "energy_environment": 0.3,
+    "health_social_services": 0.6,
+    "services": 0.5,
+    "other": 0.2
   }
 }
