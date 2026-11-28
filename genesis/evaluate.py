@@ -449,13 +449,45 @@ def filtered_out_units(conn):
     return dict(out)
 
 
+CAPTURE_CANDIDATES = 5     # existing projects shown to the miss judge ("already captured?")
+CAPTURE_MIN_COSINE = 0.15
+
+
+def _project_index(conn):
+    from .merge import embed
+    out = []
+    for r in conn.execute("SELECT id, name, summary_en, embedding FROM projects ORDER BY id"):
+        vec = _json(r["embedding"], None) or embed(f"{r['name']}\n{r['summary_en'] or ''}")
+        out.append((r["id"], r["name"], r["summary_en"] or "", vec))
+    return out
+
+
+def capture_candidates(index, title, text, k=CAPTURE_CANDIDATES):
+    """[(project_id, name, summary)] most similar to a filtered-out unit (hashed embeddings)."""
+    from .merge import cosine, embed
+    vec = embed(f"{title}\n{(text or '')[:2000]}")
+    scored = sorted(((cosine(vec, v), pid, name, summ) for pid, name, summ, v in index), reverse=True)
+    return [(pid, name, summ) for sim, pid, name, summ in scored[:k] if sim >= CAPTURE_MIN_COSINE]
+
+
+def _format_candidates(cands):
+    if not cands:
+        return "(none)"
+    return "\n".join(f"{i}. {name} - {' '.join(summ.split())[:220]}" for i, (_, name, summ) in enumerate(cands, 1))
+
+
 def filter_recall(conn, judge, n, rng):
+    """Miss rate per filter method. A judged miss whose project the system already holds
+    from another document (e.g. a council initiative listed in a routing item and handled
+    later as its own item) is counted as `captured`: it loses no coverage. The acceptance
+    criterion uses uncaptured misses; both rates are reported."""
     units = filtered_out_units(conn)
+    index = _project_index(conn) if judge.available else []
     total = sum(len(v) for v in units.values())
     out = {"population": {m: len(v) for m, v in units.items()}, "methods": {}}
     if not judge.available:
         out["skipped"] = judge.fatal or "no judge"
-    weighted, any_judged = 0.0, False
+    weighted, weighted_all, any_judged = 0.0, 0.0, False
     for method in sorted(units):
         pop = units[method]
         sample = rng.sample(pop, min(n, len(pop)))
@@ -464,29 +496,44 @@ def filter_recall(conn, judge, n, rng):
         if judge.available:
             counts = Counter()
             for u in sample:
+                cands = capture_candidates(index, u["title"], u["text"])
                 ans = judge("judge_missed", u["ref"], method=method, org=u["org"] or "unknown",
                             doc_type=u["doc_type"] or "unknown", date=u["date"] or "unknown",
-                            title=u["title"], text=window(u["text"], None))
+                            title=u["title"], text=window(u["text"], None),
+                            candidates=_format_candidates(cands))
                 if not isinstance(ans, dict):
                     continue
                 res["judged"] += 1
                 v = str(ans.get("contains_project", "unclear")).strip().lower()
                 v = v if v in ("yes", "no", "unclear") else "unclear"
-                counts[v] += 1
+                captured = None
                 if v == "yes":
+                    try:
+                        i = int(ans.get("already_captured"))
+                    except (TypeError, ValueError):
+                        i = 0
+                    if 1 <= i <= len(cands):
+                        captured = {"project_id": cands[i - 1][0], "name": cands[i - 1][1]}
+                        v = "captured"
+                counts[v] += 1
+                if v in ("yes", "captured"):
                     res["misses"].append({"ref": u["ref"], "title": u["title"], "url": u["url"],
                                           "project": ans.get("project_title"),
                                           "judge_reason": ans.get("reason"),
-                                          "filter_reason": u.get("reason")})
+                                          "filter_reason": u.get("reason"), "captured_as": captured})
             res["counts"] = dict(counts)
             res["miss_rate"] = wilson(counts["yes"], res["judged"])
+            res["miss_rate_incl_captured"] = wilson(counts["yes"] + counts["captured"], res["judged"])
             if res["judged"]:
                 any_judged = True
                 weighted += (len(pop) / total) * res["miss_rate"]["rate"]
+                weighted_all += (len(pop) / total) * res["miss_rate_incl_captured"]["rate"]
         out["methods"][method] = res
     if any_judged:
         out["weighted_miss_rate"] = round(weighted, 4)
         out["expected_misses_per_50"] = round(50 * weighted, 2)
+        out["weighted_miss_rate_incl_captured"] = round(weighted_all, 4)
+        out["expected_misses_per_50_incl_captured"] = round(50 * weighted_all, 2)
         out["pass"] = 50 * weighted <= ACCEPT_MISSES_PER_50
     return out
 
@@ -1084,13 +1131,19 @@ def render_markdown(r):
     for m, v in fr["methods"].items():
         if "miss_rate" not in v:
             continue
-        L += ["", f"### {m}", f"- Miss rate: {_pct(v['miss_rate'])} (population {v['population']})"]
-        L += [f"  - MISS: {x['title'][:100]} — {x['project']} — {x['judge_reason']} {x['url'] or ''}"
+        L += ["", f"### {m}", f"- Miss rate (project not found elsewhere): {_pct(v['miss_rate'])} "
+                              f"(population {v['population']})"]
+        if v.get("miss_rate_incl_captured"):
+            L.append(f"- Including misses already captured from another document: {_pct(v['miss_rate_incl_captured'])}")
+        L += [f"  - {'CAPTURED' if x.get('captured_as') else 'MISS'}: {x['title'][:100]} — {x['project']} — "
+              f"{x['judge_reason']} {x['url'] or ''}"
+              + (f" (held as #{x['captured_as']['project_id']} {x['captured_as']['name']})" if x.get('captured_as') else "")
               for x in v["misses"]]
     if "weighted_miss_rate" in fr:
         L += ["", f"- Population-weighted miss rate: {100 * fr['weighted_miss_rate']:.1f}% "
                   f"→ expected misses per 50 filtered-out chunks: {fr['expected_misses_per_50']} "
-                  f"(target ≤ {ACCEPT_MISSES_PER_50})"]
+                  f"(target ≤ {ACCEPT_MISSES_PER_50}); including already-captured: "
+                  f"{fr.get('expected_misses_per_50_incl_captured')}"]
     mg = r["merge"]
     L += ["", "## 4. Merge quality", "",
           f"- Projects with ≥2 signals: {mg['projects_multi_signal']}; similar distinct pairs "

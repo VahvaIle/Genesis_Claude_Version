@@ -40,7 +40,7 @@ class DigestTest(unittest.TestCase):
         self.assertEqual(scores, sorted(scores, reverse=True))
         self.assertEqual([r["project"] for r in closed], ["Kontulan uimahalli"])
         self.assertEqual(closed[0]["lifecycle"], "tendered")
-        self.assertIn("| Score | Project | Org | Stage | When | Budget | Procurement | Action |", res["markdown"])
+        self.assertIn("| Score | Project | Org | Stage | When | Budget | Milestone | Action |", res["markdown"])
         self.assertIn("## Active pre-tender opportunities", res["markdown"])
         self.assertIn("## Already tendered / in implementation / completed / cancelled", res["markdown"])
         self.assertLess(res["markdown"].index("Pasilan"), res["markdown"].index("Kontulan"))

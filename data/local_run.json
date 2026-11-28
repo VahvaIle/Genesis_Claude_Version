@@ -1,0 +1,70 @@
+{
+  "collect": {
+    "fetched": 200,
+    "by_kind": {
+      "archive": 83,
+      "meeting": 117
+    },
+    "new_documents": 0,
+    "duplicates": 0,
+    "documents_by_type": {},
+    "enqueued": 2958,
+    "seeded": 77,
+    "refreshed": 0,
+    "retried": 0,
+    "errors": [],
+    "error_count": 0,
+    "parse_failures": 0,
+    "gave_up": 0,
+    "rule_kept": 0,
+    "rule_dropped": 0,
+    "adapters": [
+      "helsinki_ahjo",
+      "helsinki_finance"
+    ],
+    "elapsed_s": 214.4,
+    "docs_per_second": 0.0,
+    "fetches_per_second": 0.933,
+    "backlog": {
+      "pending": {
+        "finance": 2,
+        "item": 1957,
+        "meeting": 876
+      },
+      "done": {
+        "archive": 83,
+        "meeting": 117
+      },
+      "error": {},
+      "skipped": {},
+      "total_pending": 2835
+    },
+    "queue_pending": {
+      "finance": 2,
+      "item": 1957,
+      "meeting": 876
+    },
+    "seconds": 214.4
+  },
+  "read": {
+    "documents": 0,
+    "chunks": 0,
+    "needs_ocr": 0,
+    "skipped_by_rule": 0,
+    "pre_extracted": 0,
+    "errors": [],
+    "seconds": 0.0
+  },
+  "engage": {
+    "projects": 0,
+    "opportunities": 0,
+    "act_now": 0,
+    "monitor": 0,
+    "late": 0,
+    "too_late": 0,
+    "calibrated_steps": 0,
+    "deleted": 0,
+    "seconds": 0.0
+  },
+  "llm_usage": []
+}

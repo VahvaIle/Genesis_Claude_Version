@@ -37,7 +37,7 @@ from pathlib import Path
 from . import catalogue as catalogue_mod
 from . import db as dbmod
 from . import timeline as tl
-from .signals import CATEGORIES
+from .signals import ACTIVE_LIFECYCLES, CATEGORIES
 
 CYCLES_PATH = Path(__file__).resolve().parent.parent / "config" / "cycles.json"
 DAYS_PER_MONTH = 30.4375
@@ -330,6 +330,12 @@ def build_events(model, p, sig_rows, docs_by_case, today):
         start, end = tl.period_bounds(text)
         if not start:
             continue
+        # A date that was already past when the document stated it ("planning started in
+        # 2019" in a 2026 decision) is history, not an upcoming milestone: using it as one
+        # would anchor every estimate years in the past.
+        stated_on = _sig_date(best)
+        if stated_on and (_date(end) or _date(start)) < stated_on:
+            continue
         cands = [model.at(chain, t) for t in targets]
         milestone = next((m for m in cands if model.has(chain, m)), None)
         # A planned date is the source's plan, not a confirmed fact (e.g. a budget-programme
@@ -445,8 +451,14 @@ def _lead(cfg, svc, chain, p, events, today):
                             "bodies": bodies, "case_months": round(case_months, 1), "budget": budget, "raw": round(raw, 1)}
 
 
-def _estimate_date(model, chain, m, planned, last_done, p, today):
-    """Milestone date for m: dict(date, end, text, basis, anchor, off, kind, path)."""
+def _estimate_date(model, chain, m, planned, last_done, p, today, last_event=None, active=True):
+    """Milestone date for m: dict(date, end, text, basis, anchor, off, kind, path).
+
+    Anchors: a planned date of the project (source's plan) or the latest confirmed
+    milestone. Among anchors that lie before m on the cycle, the most recent one wins
+    (newer evidence describes the project's current pace better). A system estimate of an
+    active project never falls before its latest dated evidence + min_months_after_last_event:
+    the project was demonstrably still before that milestone then."""
     if m in planned:
         e = planned[m]
         return {"date": _date(e["date"]), "end": _date(e.get("date_end")), "text": e["date_text"],
@@ -459,20 +471,28 @@ def _estimate_date(model, chain, m, planned, last_done, p, today):
         a, e = last_done
         off = _offset(chain, a, m)
         cands.append((1 if off >= 0 else 3, abs(off), {"e": e, "a": a, "kind": "confirmed_anchor"}))
+    gap = model.cycles["window"].get("min_months_after_last_event", 3)
+
+    def floor(d):
+        if active and last_event and d < _plus(last_event, gap):
+            return _plus(last_event, gap), True
+        return d, False
+
     if cands:
-        cands.sort(key=lambda c: c[:2])
+        # before-m anchors first (rank 0/1 -> 0, rank 2/3 -> 1), then the newest anchor date
+        cands.sort(key=lambda c: (c[0] >= 2, -_date(c[2]["e"]["date"]).toordinal(), c[1]))
         c = cands[0][2]
         e, a = c["e"], c["a"]
         off = _offset(chain, a, m)
         base = _date(e["date"])
-        d = _plus(base, off)
+        d, floored = floor(_plus(base, off))
         edges = model.path_edges(chain, a, m) or model.path_edges(chain, m, a)
         return {"date": d, "end": None, "text": _ym(d), "basis": "system_estimate", "anchor": e, "anchor_m": a,
-                "off": off, "kind": c["kind"], "path": edges}
+                "off": off, "kind": c["kind"], "path": edges, "floored": floored}
     base = _date(p["first_seen_date"]) or _date(p["created_at"]) or today
-    d = _plus(base, chain["depth"].get(m, 0))
+    d, floored = floor(_plus(base, chain["depth"].get(m, 0)))
     return {"date": d, "end": None, "text": _ym(d), "basis": "system_estimate", "anchor": None, "anchor_m": "need_identified",
-            "off": chain["depth"].get(m, 0), "kind": "unanchored", "path": []}
+            "off": chain["depth"].get(m, 0), "kind": "unanchored", "path": [], "floored": floored}
 
 
 def _confidence(cfg, est, cls, reason_kind, n_signals, last_event, lifecycle, today, model_chain):
@@ -590,7 +610,8 @@ def analyse(model, p, events, services, today, catalogue_services):
                 first = f"The project is already '{lifecycle.replace('_', ' ')}', so {label} has passed."
                 est = {"basis": None, "kind": "lifecycle", "date": None, "text": None, "path": []}
             else:
-                est = _estimate_date(model, chain, m, planned, last_done, p, today)
+                est = _estimate_date(model, chain, m, planned, last_done, p, today, last_event,
+                                     lifecycle in ACTIVE_LIFECYCLES)
                 d = est["date"]
                 ws = _plus(d, -lead)
                 we = _plus(d, -min(cfg["window"]["end_offset_max_months"], lead * cfg["window"]["end_offset_fraction"]))
@@ -635,6 +656,14 @@ def analyse(model, p, events, services, today, catalogue_services):
 
 
 def _date_sentence(model, est, label, chain):
+    s = _date_sentence_base(model, est, label, chain)
+    if est.get("floored"):
+        s += (" The cycle alone would put it earlier, but the project was still active in more recent documents,"
+              " so the estimate is moved to just after the latest evidence.")
+    return s
+
+
+def _date_sentence_base(model, est, label, chain):
     if est["kind"] == "planned":
         e = est["anchor"]
         src = f" ({e['body']})" if e.get("body") else ""

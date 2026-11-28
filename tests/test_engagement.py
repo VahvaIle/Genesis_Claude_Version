@@ -193,6 +193,30 @@ class EngagementTest(unittest.TestCase):
         self.assertTrue(all(e["date_basis"] == "confirmed" and e["url"] for e in past))
         self.assertEqual(past[0]["milestone"], "needs_assessment_approved")
 
+    def test_past_stated_date_is_history_not_milestone(self):
+        # A 2026 council decision says zoning planning started 2019: that must not anchor
+        # the estimates in 2019 (which made every window "late").
+        pid = add_project(self.conn, "Mellunmäen keskus", "infrastructure", [
+            {"date": "2026-11-18", "stage": "need_identified", "timeline": {"planning_start": "2019-03-05"},
+             "basis": {"planning_start": "stated"}}],
+            services=("architecture", "construction_management"), budget=25_000_000)
+        self.run_engine()
+        for o in opps(self.conn, pid).values():
+            self.assertNotEqual(o["classification"], "late", o["reasoning"])
+            self.assertGreater(o["milestone_date"], "2026-11-18")
+            self.assertEqual(o["milestone_basis"], "system_estimate")
+
+    def test_estimate_not_before_latest_evidence(self):
+        # need identified 2019, still discussed (pre-tender) in 2026: the cycle prior alone
+        # would put design procurement in 2020 -> it is floored after the 2026 evidence.
+        pid = add_project(self.conn, "Vanha hanke", "education_building", [
+            {"date": "2019-01-10", "stage": "need_identified"},
+            {"date": "2026-10-01", "stage": "need_identified", "quote": "Asiaa käsiteltiin uudelleen."}],
+            budget=8_000_000)
+        self.run_engine()
+        o = opps(self.conn, pid)[("architecture", "design_procurement")]
+        self.assertGreaterEqual(o["milestone_date"], "2027-01-01")
+
 
 if __name__ == "__main__":
     unittest.main()

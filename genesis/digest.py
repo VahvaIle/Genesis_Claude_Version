@@ -10,8 +10,9 @@ Sections:
   GROUPED by their best opportunity classification - Act now -> Monitor -> Late
   opportunity -> Too late -> Not yet assessed - and sorted by score within each group;
   with no opportunity rows at all the section is one table sorted by score.
-  Table: Score | Project | Org | Stage | When | Budget | Procurement | Action
-  (When = window of the best opportunity, else the year of the earliest date; Budget and
+  Table: Score | Project | Org | Stage | When | Budget | Milestone | Action
+  (When = window of the best opportunity, else the year of the earliest date; Milestone =
+  that opportunity's milestone and date with its basis, else the procurement estimate; Budget and
   dates carry their basis: "confirmed" / "est. by source" / "est. by Genesis"), then
   per-project details: description, opportunity rows (service, milestone, date + basis,
   window, classification, confidence, reasoning), sales note, stakeholders, facts vs
@@ -42,7 +43,7 @@ from . import timeline as tl
 from .feedback import CLASSIFICATION_LABELS, CLASSIFICATIONS, opportunities_available, project_view
 from .signals import ACTIVE_LIFECYCLES
 
-COLUMNS = ["Score", "Project", "Org", "Stage", "When", "Budget", "Procurement", "Action"]
+COLUMNS = ["Score", "Project", "Org", "Stage", "When", "Budget", "Milestone", "Action"]
 CLOSED_COLUMNS = ["Project", "Org", "Status", "Last event", "Source"]
 MIN_CHANGED = 5
 PAD_TO = 5
@@ -66,6 +67,9 @@ def _row(conn, p, section, changed):
         "stage": v["stage_label"], "stage_key": v["current_stage"],
         "lifecycle": v["lifecycle"], "lifecycle_label": v["lifecycle_label"],
         "when": v["when"], "budget": v["budget_text"], "procurement": v["procurement_text"],
+        # the window in "When" belongs to the best opportunity, so show that opportunity's milestone
+        "milestone": (f'{v["opportunities"][0]["milestone_label"]}: {v["opportunities"][0]["date_text"] or "-"}'
+                      if v["opportunities"] else v["procurement_text"]),
         "implementation": v["implementation_text"], "action": v["action"] or "-",
         "note": v["note"], "status": v["status"], "category": v["category"],
         "summary": v["summary_en"], "opportunities": v["opportunities"],
@@ -141,7 +145,7 @@ def _safe_url(url):
 
 def _active_cells(r):
     return [_score(r["score"]), r["project"], r["org"], r["stage"], r["when"], r["budget"],
-            r["procurement"], r["action"]]
+            r["milestone"], r["action"]]
 
 
 def _closed_cells(r):
@@ -360,7 +364,7 @@ def send_email(result, to, env=None):
 
 def slack_text(result, top=10):
     """Top active opportunities, one line each (Score | Project | Org | Stage | When |
-    Budget | Procurement | Action), plus a count of closed projects."""
+    Budget | Milestone | Action), plus a count of closed projects."""
     lines = [f"*{result['title']}*"]
     active = [r for r in result["rows"] if r["section"] == "active"]
     for r in active[:top]:

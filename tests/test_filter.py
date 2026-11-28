@@ -83,6 +83,23 @@ class FilterRunTest(unittest.TestCase):
         llm2 = FakeLLM(self.conn, lambda name, v: self.fail("no calls expected"))
         self.assertEqual(flt.run(self.conn, llm2)["chunks"], 0)
 
+    def test_new_prompt_version_rescreens_only_rejected_chunks(self):
+        a = add_chunk(self.conn, PROJECT_FI, seq=1)
+        b = add_chunk(self.conn, PROJECT_SV, seq=2)
+        flt.run(self.conn, FakeLLM(self.conn, lambda n, v: {"relevant": "Kalasataman" in v["text"], "reason": "x"}))
+        self.conn.execute("UPDATE document_chunks SET filter_prompt_version='filter-v0'")
+        seen = []
+
+        def responder(name, v):
+            seen.append(v["text"])
+            return {"relevant": True, "category": "building", "reason": "now relevant"}
+
+        stats = flt.run(self.conn, FakeLLM(self.conn, responder))
+        self.assertEqual(stats["rescreened"], 1)
+        self.assertEqual(seen, [PROJECT_SV])                     # the accepted chunk is not re-screened
+        self.assertTrue(json.loads(chunk(self.conn, b)["filter_result"])["relevant"])
+        self.assertEqual(chunk(self.conn, a)["filter_prompt_version"], "filter-v0")
+
     def test_non_bool_relevant_treated_as_true(self):
         cid = add_chunk(self.conn, PROJECT_FI)
         stats = flt.run(self.conn, FakeLLM(self.conn, lambda n, v: {"relevant": "maybe"}))

@@ -20,7 +20,8 @@ as substrings (no word boundaries) because Finnish and Swedish build long
 compounds ("koulurakennushanke", "lisämääräraha", "skolbyggnad").
 
 Rows handled are marked with `filtered_at`; a run only picks rows where it is
-NULL, so the step is idempotent. Transient LLM errors leave the row NULL so it
+NULL, so the step is idempotent. When the filter prompt version changes, chunks the
+model rejected under the old version are screened again (accepted ones are kept). Transient LLM errors leave the row NULL so it
 is retried next run. LLM calls run concurrently (genesis/parallel.py,
 GENESIS_LLM_WORKERS); all database work stays on the calling thread.
 """
@@ -143,6 +144,13 @@ def run(conn, llm, limit=None, workers=None):
     stats = {"chunks": 0, "rule_skipped": 0, "keyword_skipped": 0, "llm_calls": 0, "relevant": 0,
              "irrelevant": 0, "invalid_json": 0, "errors": 0, "deferred_by_limit": 0}
     version = llm.prompt("filter").version
+    # Chunks the fast model REJECTED under an older prompt version are screened again: a
+    # prompt change usually widens what counts (e.g. filter-v4 added zoning changes), and
+    # re-checking only the rejected ones is cheap. Accepted chunks are never re-screened.
+    stats["rescreened"] = conn.execute(
+        "UPDATE document_chunks SET filtered_at = NULL WHERE filtered_at IS NOT NULL"
+        " AND filter_prompt_version IS NOT NULL AND filter_prompt_version != ?"
+        " AND json_extract(filter_result, '$.relevant') = 0", (version,)).rowcount
     rows = conn.execute(
         "SELECT c.id, c.text, c.section_title, d.org, d.doc_type, d.published_at, d.meeting_date,"
         " d.body, d.item_title, d.case_id, d.rule_result, p.item_title AS parent_item_title,"

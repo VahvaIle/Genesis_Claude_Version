@@ -206,6 +206,29 @@ class FilterRecallTest(unittest.TestCase):
         self.assertAlmostEqual(r["weighted_miss_rate"], (2 / 7) * 0.5, places=3)
         self.assertFalse(r["pass"])  # ~7 misses per 50 > 2
 
+    def test_miss_already_captured_elsewhere_is_not_a_coverage_loss(self):
+        conn, _ = build_dataset()
+        conn.execute("INSERT INTO projects(name, org, category, summary_en, created_at, updated_at)"
+                     " VALUES('Vuosaaren koulu', 'City of Helsinki', 'education_building', 'Vuosaari school', 'x', 'x')")
+        seen = []
+
+        def responder(prompt, values):
+            if prompt == "judge_missed" and "Vuosaare" in values["text"]:
+                seen.append(values["candidates"])
+                n = next((i for i, line in enumerate(values["candidates"].splitlines(), 1)
+                          if "Vuosaaren koulu" in line), None)
+                return {"contains_project": "yes", "project_title": "Vuosaari school",
+                        "already_captured": n, "reason": "r"}
+            return judge_responder(prompt, values)
+
+        r = evaluate.filter_recall(conn, evaluate.Judge(FakeLLM(conn, responder)), 50, random.Random(1))
+        fm = r["methods"]["fast_model"]
+        self.assertTrue(seen and "Vuosaaren koulu" in seen[0])
+        self.assertEqual(fm["miss_rate"]["k"], 0)
+        self.assertEqual(fm["miss_rate_incl_captured"]["k"], 1)
+        self.assertEqual(fm["misses"][0]["captured_as"]["name"], "Vuosaaren koulu")
+        self.assertEqual(r["expected_misses_per_50"], 0)
+
     def test_sample_respects_n(self):
         conn, _ = build_dataset()
         judge = evaluate.Judge(FakeLLM(conn, judge_responder))

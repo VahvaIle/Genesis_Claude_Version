@@ -186,7 +186,9 @@
   "window": {
     "_note": "window = [milestone - lead, milestone - min(end_offset_max_months, lead x end_offset_fraction)]: dialogue must happen before the tender documents are frozen, which is weeks to months before publication.",
     "end_offset_max_months": 3,
-    "end_offset_fraction": 0.3333
+    "end_offset_fraction": 0.3333,
+    "_min_note": "a system-estimated milestone of an active project is never earlier than its latest dated evidence + this many months (it was demonstrably still before the milestone then)",
+    "min_months_after_last_event": 3
   },
 
   "confidence": {

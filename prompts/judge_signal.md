@@ -1,4 +1,4 @@
-version: judge-signal-v1
+version: judge-signal-v2
 model: judge
 === system ===
 You are a strict auditor of an AI system that finds upcoming Finnish public-sector
@@ -21,7 +21,10 @@ Answer each question:
    public project - a specific building, renovation, infrastructure, IT system or service
    procurement that a supplier could sell to? "no" for generic policy, aggregate budget
    lines, routine administration, staff matters, finished events, or a project not in the
-   text. "unclear" only if the shown text is genuinely insufficient.
+   text. A council initiative or proposal counts only when it names a specific procurable
+   piece of work (e.g. "renovate Arndt Pekurinen park"); general wishes, policy goals,
+   studies of a topic and curriculum or regulation changes do not. "unclear" only if the
+   shown text is genuinely insufficient.
 2. stage_correct: is signal_stage right? need_identified = need or proposal; planning =
    decided to plan / design; budgeted = money reserved in a budget or investment programme;
    procurement_coming = procurement decided or announced; tender_open = tender published.
