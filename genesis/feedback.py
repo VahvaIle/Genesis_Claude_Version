@@ -5,10 +5,14 @@ Feedback is read by step 6 scoring (wrong/not_useful penalise, useful gives a bo
 exported monthly for prompt tuning (`export_feedback`).
 """
 import json
+import sqlite3
 
+from . import catalogue as catmod
 from . import db as dbmod
-from .merge import project_history, stage_label
-from .score import parse_sales_note
+from . import timeline as tl
+from .merge import decision_timeline, project_history, stage_label
+from .score import parse_sales_note, procurement_of, project_opportunities
+from .signals import ACTIVE_LIFECYCLES
 
 VERDICTS = ("useful", "not_useful", "wrong")
 STATUSES = ("new", "sent", "in_progress", "dismissed")
@@ -103,54 +107,165 @@ def export_feedback(conn, since=None):
     return out
 
 
+# ---------------------------------------------------------------- project view (dashboard + digest)
+
+LIFECYCLE_LABELS = {
+    "pre_tender": "Pre-tender", "postponed": "Postponed", "tendered": "Tendered",
+    "in_implementation": "In implementation", "completed": "Completed", "cancelled": "Cancelled",
+}
+STAKEHOLDER_LABELS = {
+    "decision_body": "Decision body", "responsible_unit": "Responsible unit", "presenter": "Presenter",
+    "contact": "Contact", "user_unit": "User unit", "contractor": "Contractor", "partner": "Partner",
+    "other": "Other",
+}
+# genesis/engagement.py classifications, best first (digest + dashboard group by this)
+CLASSIFICATIONS = ["act_now", "monitor", "late", "too_late"]
+CLASSIFICATION_LABELS = {"act_now": "Act now", "monitor": "Monitor", "late": "Late opportunity",
+                         "too_late": "Too late"}
+
+
+def _service_names():
+    try:
+        return {s["id"]: s["name"] for s in catmod.load()["services"]}
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+def _month(iso):
+    return (iso or "")[:7] or "?"
+
+
+def window_text(start, end):
+    if not start and not end:
+        return "-"
+    return f"{_month(start)} - {_month(end)}"
+
+
+def opportunity_rows(conn, project_id, service_names=None):
+    """Display dicts of the project's `opportunities` rows (best first), [] if none."""
+    rows = project_opportunities(conn, project_id)
+    if not rows:
+        return []
+    names = _service_names() if service_names is None else service_names
+    out = []
+    for o in rows:
+        date_text = o.get("milestone_date_text") or (o.get("milestone_date") or "")[:10] or None
+        out.append(dict(
+            o, service=names.get(o["service_id"], o["service_id"]),
+            milestone_label=(o.get("milestone") or "").replace("_", " ").capitalize(),
+            date_text=tl.with_basis(date_text, o.get("milestone_basis")),
+            basis_label=tl.basis_label(o.get("milestone_basis")),
+            window=window_text(o.get("window_start"), o.get("window_end")),
+            classification_label=CLASSIFICATION_LABELS.get(o["classification"], o["classification"]),
+            confidence_text="-" if o.get("confidence") is None else f"{float(o['confidence']):.2f}",
+            evidence=_j(o.get("evidence"), []) or []))
+    return out
+
+
+def opportunities_available(conn):
+    """True when genesis/engagement.py has written any opportunity rows."""
+    try:
+        return conn.execute("SELECT 1 FROM opportunities LIMIT 1").fetchone() is not None
+    except sqlite3.OperationalError:
+        return False
+
+
+def _j(v, default):
+    if isinstance(v, str):
+        try:
+            return json.loads(v)
+        except ValueError:
+            return default
+    return default if v is None else v
+
+
+def project_view(conn, row, detail=False):
+    """Display dict of a project row (sqlite Row or dict): parsed JSON fields, labels and
+    the 'confirmed / est. by source / est. by Genesis' texts, and the project's opportunity
+    rows (genesis/engagement.py) best first. detail=True adds history, the decision
+    timeline (signals + portal case history), facts vs estimates and all source links."""
+    d = dict(row)
+    d.pop("embedding", None)
+    for key, default in (("timeline", None), ("timeline_basis", None), ("services_needed", []),
+                         ("stakeholders", []), ("case_ids", []), ("engagement", None)):  # engagement: written by engagement.py
+        d[key] = _j(d.get(key), default)
+    d["timeline"] = d["timeline"] or None
+    d["note"], d["action"] = parse_sales_note(d.get("sales_note"))
+    d["stage_label"] = stage_label(d.get("current_stage"))
+    d["lifecycle"] = d.get("lifecycle") or "pre_tender"
+    d["lifecycle_label"] = LIFECYCLE_LABELS.get(d["lifecycle"], d["lifecycle"])
+    d["active"] = d["lifecycle"] in ACTIVE_LIFECYCLES
+    d["year"] = (d.get("earliest_date") or "")[:4] or None
+    d["opportunities"] = opportunity_rows(conn, d["id"]) if d.get("id") is not None else []
+    best = d["opportunities"][0] if d["opportunities"] else None
+    d["best_classification"] = best["classification"] if best else None
+    d["best_classification_label"] = best["classification_label"] if best else None
+    # When = engagement window of the best opportunity; fallback: year of the earliest date
+    d["when"] = best["window"] if best else (d["year"] or "-")
+    d["budget_text"] = tl.budget_text(d.get("estimated_budget_eur"), d.get("budget_confidence"))
+    proc, basis, _ = procurement_of(d)
+    d["procurement"], d["procurement_basis_effective"] = proc, basis
+    d["procurement_text"] = tl.with_basis(proc, basis)
+    impl, impl_basis = tl.estimate_implementation(d["timeline"], d["timeline_basis"], proc)
+    d["implementation_text"] = tl.with_basis(impl, impl_basis)
+    d["stakeholder_lines"] = [f"{STAKEHOLDER_LABELS.get(s.get('role'), 'Other')}: {s.get('name')}"
+                              for s in d["stakeholders"] if isinstance(s, dict) and s.get("name")]
+    if detail:
+        d["history"] = project_history(conn, d["id"])
+        d["decision_timeline"] = decision_timeline(conn, d["id"], d["history"])
+        d["facts"] = tl.facts_and_estimates(d)
+        urls = [h["url"] for h in d["history"]] + [ev.get("source_url") for h in d["history"]
+                                                    for ev in h["evidence"]]
+        urls += [e["url"] for e in d["decision_timeline"]]
+        d["sources"] = [u for u in dict.fromkeys(urls) if u]
+    return d
+
+
 # ---------------------------------------------------------------- dashboard queries
 
-def list_projects(conn, stages=None, categories=None, min_score=None, statuses=None, limit=500):
-    """Projects sorted by score desc (unscored last), as dicts with parsed note/action."""
+def list_projects(conn, stages=None, categories=None, min_score=None, statuses=None, lifecycles=None,
+                  active=None, limit=500):
+    """Projects sorted by score desc (unscored last), as display dicts (project_view).
+    active=True -> only pre_tender/postponed; active=False -> only the others."""
     sql, params = "SELECT * FROM projects WHERE 1=1", []
-    for col, vals in (("current_stage", stages), ("category", categories), ("status", statuses)):
+    for col, vals in (("current_stage", stages), ("category", categories), ("status", statuses),
+                      ("COALESCE(lifecycle, 'pre_tender')", lifecycles)):
         if vals:
             sql += f" AND {col} IN ({','.join('?' * len(vals))})"
             params += list(vals)
+    if active is not None:
+        act = sorted(ACTIVE_LIFECYCLES)
+        sql += (f" AND COALESCE(lifecycle, 'pre_tender') {'IN' if active else 'NOT IN'}"
+                f" ({','.join('?' * len(act))})")
+        params += act
     if min_score:
         sql += " AND COALESCE(relevance_score, 0) >= ?"
         params.append(int(min_score))
     sql += " ORDER BY relevance_score IS NULL, relevance_score DESC, updated_at DESC, id LIMIT ?"
     params.append(int(limit))
-    out = []
-    for r in conn.execute(sql, params).fetchall():
-        d = dict(r)
-        d.pop("embedding", None)
-        d["note"], d["action"] = parse_sales_note(d.get("sales_note"))
-        d["stage_label"] = stage_label(d.get("current_stage"))
-        d["year"] = (d.get("earliest_date") or "")[:4] or None
-        out.append(d)
-    return out
+    return [project_view(conn, r) for r in conn.execute(sql, params).fetchall()]
 
 
 def get_project(conn, project_id):
-    """Project dict + history + feedback list, or None."""
+    """Project display dict + history, decision timeline, facts/estimates, sources and
+    feedback list, or None."""
     r = conn.execute("SELECT * FROM projects WHERE id=?", (project_id,)).fetchone()
     if r is None:
         return None
-    d = dict(r)
-    d.pop("embedding", None)
-    d["note"], d["action"] = parse_sales_note(d.get("sales_note"))
-    d["stage_label"] = stage_label(d.get("current_stage"))
-    d["timeline"] = json.loads(d["timeline"]) if d.get("timeline") else None
-    d["services_needed"] = json.loads(d["services_needed"]) if d.get("services_needed") else []
-    d["history"] = project_history(conn, project_id)
+    d = project_view(conn, r, detail=True)
     d["feedback"] = [dict(f) for f in conn.execute(
         "SELECT * FROM feedback WHERE project_id=? ORDER BY created_at DESC, id DESC", (project_id,))]
     return d
 
 
 def filter_options(conn):
-    """Distinct stages/categories present, for dashboard filters."""
+    """Distinct stages/categories/lifecycles present, for dashboard filters."""
     return {
         "stages": [r[0] for r in conn.execute(
             "SELECT DISTINCT current_stage FROM projects WHERE current_stage IS NOT NULL ORDER BY 1")],
         "categories": [r[0] for r in conn.execute(
             "SELECT DISTINCT category FROM projects WHERE category IS NOT NULL ORDER BY 1")],
+        "lifecycles": [r[0] for r in conn.execute(
+            "SELECT DISTINCT COALESCE(lifecycle, 'pre_tender') FROM projects ORDER BY 1")],
         "statuses": list(STATUSES),
     }

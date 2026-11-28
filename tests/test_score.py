@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from genesis import catalogue, db, merge, score
+from genesis import catalogue, db, merge, score, timeline as tl
 from genesis.llm import FakeLLM, LLMError
 from tests.test_merge import add_signal, school_signals, yes
 
@@ -155,6 +155,116 @@ class ScoreRunTest(unittest.TestCase):
         llm = FakeLLM(self.conn, note_responder)
         self.assertEqual(score.run(self.conn, llm, CAT, today=TODAY)["projects"], 1)
         self.assertEqual(len(llm.calls), 1)
+
+
+class TimelineEstimateTest(unittest.TestCase):
+    def test_stated_or_estimated_from_source_wins(self):
+        self.assertEqual(tl.estimate_procurement({"procurement": "2027"}, {"procurement": "stated"},
+                                                 "need_identified", "pre_tender", "2026-01-01"), ("2027", "stated"))
+        self.assertEqual(tl.estimate_procurement({"procurement": "2027-2028"}, {}, "planning", "pre_tender", None),
+                         ("2027-2028", "estimated"))
+
+    def test_system_estimate_rules(self):
+        est = lambda stage, last, lc="pre_tender": tl.estimate_procurement({}, {}, stage, lc, last)
+        self.assertEqual(est("need_identified", "2026-01-15"), ("2028-H1", "system_estimate"))  # +27 months
+        self.assertEqual(est("planning", "2026-01-15"), ("2026-H2", "system_estimate"))         # +9
+        self.assertEqual(est("budgeted", "2026-11-20"), ("2027", "system_estimate"))            # autumn book -> next year
+        self.assertEqual(est("budgeted", "2026-03-01"), ("2026", "system_estimate"))
+        self.assertEqual(est("procurement_coming", "2026-11-01"), ("2027-H1", "system_estimate"))  # +3
+        self.assertEqual(est("tender_open", "2026-11-01"), (None, None))
+        self.assertEqual(est("planning", None), (None, None))
+        for lc in ("tendered", "in_implementation", "completed", "cancelled"):
+            self.assertEqual(est("planning", "2026-01-15", lc), (None, None))
+
+    def test_implementation_and_labels(self):
+        self.assertEqual(tl.estimate_implementation({"completion": "2029-08"}, {"completion": "stated"}, None),
+                         ("2029-08", "stated"))
+        self.assertEqual(tl.estimate_implementation({}, {}, "2027-H1"), ("2028-H2", "system_estimate"))
+        self.assertEqual(tl.estimate_implementation({}, {}, None), (None, None))
+        self.assertEqual(tl.with_basis("2027-H2", "system_estimate"), "2027-H2 (est. by Genesis)")
+        self.assertEqual(tl.with_basis("2027", "estimated"), "2027 (est. by source)")
+        self.assertEqual(tl.with_basis("2027", "stated"), "2027 (confirmed)")
+        self.assertEqual(tl.with_basis("2027", "source_estimate"), "2027 (est. by source)")
+        self.assertEqual(tl.with_basis(None, "stated"), "-")
+        self.assertEqual(tl.budget_text(12e6, "stated"), "EUR 12.0M (confirmed)")
+        self.assertEqual(tl.budget_text(450e3, "estimated"), "EUR 450k (est. by source)")
+        self.assertEqual(tl.to_milestone_basis("stated"), "confirmed")
+        self.assertEqual(tl.to_milestone_basis("estimated"), "source_estimate")
+        self.assertEqual(tl.to_date("2027-H2"), "2027-10-01")
+        self.assertEqual(tl.to_date("2027"), "2027-07-01")
+
+    def test_facts_vs_estimates(self):
+        fe = tl.facts_and_estimates({
+            "timeline": {"planning_start": "2026", "procurement": "2027", "completion": None},
+            "timeline_basis": {"planning_start": "stated", "procurement": "estimated"},
+            "estimated_budget_eur": 5e6, "budget_confidence": "stated", "case_ids": ["HEL 2026-1"],
+            "procurement_estimate": "2027", "procurement_basis": "estimated", "lifecycle": "pre_tender"})
+        facts = dict(fe["facts"])
+        self.assertEqual(facts["Planning start"], "2026")
+        self.assertEqual(facts["Budget"], "EUR 5.0M")
+        self.assertEqual(facts["Case IDs"], "HEL 2026-1")
+        ests = {k: (v, b) for k, v, b in fe["estimates"]}
+        self.assertEqual(ests["Procurement"], ("2027", "estimated"))
+        self.assertEqual(ests["Completion"][1], "system_estimate")
+
+
+class PeriodApiTest(unittest.TestCase):
+    def test_period_bounds_and_range(self):
+        self.assertEqual(tl.period_bounds("2027-H2"), ("2027-07-01", "2027-12-31"))
+        self.assertEqual(tl.period_bounds("2027"), ("2027-01-01", "2027-12-31"))
+        self.assertEqual(tl.period_bounds("Q3 2027"), ("2027-07-01", "2027-09-30"))
+        self.assertEqual(tl.period_bounds("2028-02"), ("2028-02-01", "2028-02-29"))
+        self.assertEqual(tl.period_bounds("2027-2028"), ("2027-01-01", "2028-12-31"))
+        self.assertEqual(tl.period_bounds("soon"), (None, None))
+        r = tl.procurement_range({}, {}, "planning", "pre_tender", "2026-01-15")
+        self.assertEqual(r, {"text": "2026-H2", "basis": "system_estimate", "milestone_basis": "system_estimate",
+                             "start": "2026-07-01", "end": "2027-01-31", "date": "2026-10-01"})
+        r = tl.procurement_range({"procurement": "2027"}, {"procurement": "stated"}, "planning", "pre_tender", None)
+        self.assertEqual((r["milestone_basis"], r["start"], r["end"]), ("confirmed", "2027-01-01", "2027-12-31"))
+        self.assertIsNone(tl.procurement_range({}, {}, "planning", "completed", "2026-01-15"))
+
+
+class ProcurementPointsTest(unittest.TestCase):
+    def test_procurement_estimate_feeds_timeline_points(self):
+        a = score.score_breakdown(proj(timeline=None, earliest_date=None), SIGS, CAT, today=TODAY)
+        b = score.score_breakdown(proj(timeline=None, earliest_date=None, procurement_estimate="2027-H2",
+                                       procurement_basis="system_estimate"), SIGS, CAT, today=TODAY)
+        self.assertEqual((a["timeline"], b["timeline"]), (6, 15))
+
+
+class ScoreRunV2Test(unittest.TestCase):
+    def setUp(self):
+        self.conn = db.connect(":memory:")
+        self.addCleanup(self.conn.close)
+
+    def test_inactive_gets_no_note(self):
+        for i, lc in enumerate(["pre_tender", "completed", "tendered", "pre_tender"]):
+            add_signal(self.conn, f"Koulu {i} peruskorjaus Pasila{i}x", "planning", budget=20e6,
+                       quote=f"Koulun {i} peruskorjaus ja laajennus hyväksytään.", url=f"https://x/{i}",
+                       doc_date="2026-10-01", services=["architecture", "consulting"], lifecycle=lc,
+                       case_id=f"HEL 2026-00{i}")
+        merge.run(self.conn, FakeLLM(self.conn, lambda n, v: {"same_project": False}))
+        import time
+
+        def slow_note(n, v):
+            time.sleep(0.01)
+            return note_responder(n, v)
+        llm = FakeLLM(self.conn, slow_note)
+        stats = score.run(self.conn, llm, CAT, today=TODAY, workers=4)
+        self.assertEqual((stats["active"], stats["inactive"], stats["notes"]), (2, 2, 2))
+        for r in self.conn.execute("SELECT * FROM projects"):
+            self.assertIsNotNone(r["relevance_score"])
+            self.assertIsNotNone(r["scored_at"])
+            self.assertIsNone(r["engagement"])        # owned by genesis/engagement.py
+            if r["lifecycle"] == "pre_tender":
+                self.assertIsNotNone(r["sales_note"])
+            else:
+                self.assertIsNone(r["sales_note"])
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM llm_calls WHERE step='sales_note'").fetchone()[0], 2)
+        self.assertEqual(llm.calls[0][1]["project_json"]["procurement"]["basis"], "system_estimate")
+        self.assertEqual(llm.calls[0][1]["project_json"]["opportunities"], [])
+        llm2 = FakeLLM(self.conn, lambda n, v: self.fail("no calls"))
+        self.assertEqual(score.run(self.conn, llm2, CAT, today=TODAY, workers=4)["projects"], 0)
 
 
 if __name__ == "__main__":

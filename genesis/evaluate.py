@@ -653,6 +653,16 @@ def _row_name(row):
     return getattr(row, "name", None)
 
 
+def _row_finished(row, year=None):
+    """True when a programme row ended before the current year (no money in this year or later)."""
+    import datetime as _dt
+    year = year or _dt.date.today().year
+    end = row.get("end_year")
+    years = [int(y) for y, v in (row.get("years") or {}).items() if str(y).isdigit() and v]
+    last = max([y for y in [end] if isinstance(y, int)] + years, default=None)
+    return last is not None and last < year
+
+
 def reference_rows(conn, parse_rows=None):
     """Project rows of investment-programme documents. Returns (rows, note)."""
     if parse_rows is None:
@@ -660,10 +670,14 @@ def reference_rows(conn, parse_rows=None):
             from .tables import parse_programme_rows as parse_rows
         except ImportError:
             return [], "genesis.tables.parse_programme_rows not available"
-    docs = conn.execute("SELECT id, url, title, text FROM raw_documents WHERE doc_type='investment_programme'"
-                        " AND text IS NOT NULL ORDER BY id").fetchall()
+    # Helsinki publishes its investment programmes as appendices of the budget book, so
+    # budget documents are parsed too. Newest first: when a project appears in several
+    # years' books, the latest row wins the de-duplication below.
+    docs = conn.execute("SELECT id, url, title, text FROM raw_documents"
+                        " WHERE doc_type IN ('investment_programme','budget') AND text IS NOT NULL"
+                        " ORDER BY COALESCE(published_at, retrieved_at) DESC, id DESC").fetchall()
     if not docs:
-        return [], "no investment_programme documents with text"
+        return [], "no investment_programme or budget documents with text"
     rows, seen, errors = [], set(), 0
     for d in docs:
         try:
@@ -675,6 +689,8 @@ def reference_rows(conn, parse_rows=None):
             name = _row_name(row)
             if not name or not name_tokens(name):
                 continue
+            if isinstance(row, dict) and (row.get("aggregate") or _row_finished(row)):
+                continue  # aggregate lines and projects already finished are not opportunities
             key = frozenset(name_tokens(name))
             if key in seen:
                 continue

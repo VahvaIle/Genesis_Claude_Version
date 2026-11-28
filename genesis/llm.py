@@ -10,10 +10,16 @@ Prompts live in prompts/<name>.md (version-controlled, not in code):
     ...user text with {{placeholders}}...
 
 Placeholders use {{name}} so JSON braces in prompts need no escaping.
+
+Concurrency: call_json may run in worker threads (genesis/parallel.py) once
+`buffer_logs(True)` is on - llm_calls rows are then kept in an in-memory list
+(lock-protected) and written by the main thread with `flush_logs()`, because a
+sqlite connection must only be used from the thread that owns it.
 """
 import json
 import os
 import re
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -81,9 +87,35 @@ class LLM:
         self.conn = conn
         self.prompt_dir = prompt_dir
         self._client = client
+        self._lock = threading.Lock()
+        self._log_buffer = None   # list of pending llm_calls rows while buffering
+
+    def buffer_logs(self, on=True):
+        """Thread-safe mode: on=True buffers llm_calls rows in memory (call flush_logs()
+        from the connection's thread); on=False flushes and returns to direct writes."""
+        if on:
+            with self._lock:
+                if self._log_buffer is None:
+                    self._log_buffer = []
+        else:
+            self.flush_logs()
+            with self._lock:
+                self._log_buffer = None
+
+    def flush_logs(self):
+        """Write buffered llm_calls rows (main thread only). Returns the number written."""
+        with self._lock:
+            rows, self._log_buffer = (self._log_buffer, []) if self._log_buffer else (None, self._log_buffer)
+        if rows:
+            self.conn.executemany(_LOG_SQL, rows)
+        return len(rows or ())
 
     @property
     def client(self):
+        with self._lock:
+            return self._make_client()
+
+    def _make_client(self):
         if self._client is None:
             from openai import OpenAI
             key = os.getenv("OPENROUTER_API_KEY", "").strip()
@@ -131,14 +163,19 @@ class LLM:
             raise LLMError(msg, fatal=code in {401, 402, 403, 404}, status_code=code) from e
 
     def _log(self, step, model, prompt, usage, started, ok, error=None, ref=None):
-        self.conn.execute(
-            "INSERT INTO llm_calls(step, model, prompt_name, prompt_version, input_tokens, output_tokens,"
-            " cost_usd, latency_ms, ok, error, ref, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-            (step, model, prompt.name, prompt.version,
-             getattr(usage, "prompt_tokens", None), getattr(usage, "completion_tokens", None),
-             getattr(usage, "cost", None), int((time.monotonic() - started) * 1000),
-             int(ok), error, ref, dbmod.now()),
-        )
+        row = (step, model, prompt.name, prompt.version,
+               getattr(usage, "prompt_tokens", None), getattr(usage, "completion_tokens", None),
+               getattr(usage, "cost", None), int((time.monotonic() - started) * 1000),
+               int(ok), error, ref, dbmod.now())
+        with self._lock:
+            if self._log_buffer is not None:
+                self._log_buffer.append(row)
+                return
+        self.conn.execute(_LOG_SQL, row)
+
+
+_LOG_SQL = ("INSERT INTO llm_calls(step, model, prompt_name, prompt_version, input_tokens, output_tokens,"
+            " cost_usd, latency_ms, ok, error, ref, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
 
 
 class FakeLLM(LLM):
@@ -155,7 +192,8 @@ class FakeLLM(LLM):
     def call_json(self, step, prompt_name, *, ref=None, max_tokens=4000, **values):
         prompt = self.prompt(prompt_name)
         prompt.render(**values)
-        self.calls.append((prompt_name, values))
+        with self._lock:
+            self.calls.append((prompt_name, values))
         started = time.monotonic()
         try:
             data = self.responder(prompt_name, values)

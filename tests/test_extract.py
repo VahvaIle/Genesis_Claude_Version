@@ -161,5 +161,93 @@ class ExtractTest(unittest.TestCase):
         self.assertEqual((stats["chunks"], stats["signals_stored"]), (1, 0))
 
 
+HISTORY = [{"body": "Kasvatus- ja koulutuslautakunta", "meeting": "3/2026", "date": "2026-03-10",
+            "url": "https://paatokset.hel.fi/kasko"},
+           {"body": "Kaupunginhallitus", "meeting": "30/2026", "date": "2026-09-14",
+            "url": "https://paatokset.hel.fi/kh"}]
+
+
+def add_case_doc(conn, seq, text=TEXT, attachment_of=None, **doc):
+    cols = {"url": f"https://paatokset.hel.fi/case{seq}", "content_hash": f"case{seq}", "doc_type": "decision",
+            "org": "City of Helsinki", "published_at": "2026-09-20", "retrieved_at": db.now(),
+            "attachment_of": attachment_of}
+    cols.update(doc)
+    doc_id = conn.execute(f"INSERT INTO raw_documents({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
+                          list(cols.values())).lastrowid
+    conn.execute("INSERT INTO document_chunks(document_id, seq, text, keyword_hit, filter_result, filtered_at)"
+                 " VALUES (?,?,?,?,?,?)", (doc_id, 1, text, 1, json.dumps({"relevant": True}), db.now()))
+    return doc_id
+
+
+class ExtractV2Test(unittest.TestCase):
+    def setUp(self):
+        self.conn = db.connect(":memory:")
+        self.addCleanup(self.conn.close)
+
+    def test_case_context_and_v2_fields(self):
+        item = add_case_doc(self.conn, 1, case_id="HEL 2026-000123", body="Kaupunginhallitus",
+                            meeting_date="2026-09-14", item_title="Kalasataman peruskoulun hankesuunnitelma",
+                            case_history=json.dumps(HISTORY))
+        add_case_doc(self.conn, 2, attachment_of=item, doc_type="attachment", item_title=None)
+        raw = signal(case_id="HEL 9999-999999", lifecycle="pre_tender",
+                     timeline_basis={"procurement": "estimated", "completion": "stated"},
+                     stakeholders=[{"role": "decision_body", "name": "Kaupunginhallitus"},
+                                   {"role": "contact", "name": "Projektinjohtaja, puh. 09 310 12345, x.y@hel.fi"},
+                                   {"role": "contact", "name": "+358 40 1234567"}],
+                     contact_hint="Education Division, anna.a@hel.fi")
+        llm = FakeLLM(self.conn, lambda n, v: {"signals": [raw]})
+        stats = extract.run(self.conn, llm, CAT, workers=1)
+        self.assertEqual(stats["signals_stored"], 2)
+        v_item, v_att = llm.calls[0][1], llm.calls[1][1]
+        self.assertEqual((v_item["case_id"], v_item["body"], v_item["date"]),
+                         ("HEL 2026-000123", "Kaupunginhallitus", "2026-09-14"))
+        self.assertIn("2026-03-10 Kasvatus- ja koulutuslautakunta (3/2026)", v_item["case_history"])
+        self.assertIn("<- this document", v_item["case_history"])
+        self.assertEqual(v_item["parent_title"], "-")
+        # the attachment inherits the item's case context and shows the parent item title
+        self.assertEqual((v_att["case_id"], v_att["parent_title"], v_att["item_title"]),
+                         ("HEL 2026-000123", "Kalasataman peruskoulun hankesuunnitelma",
+                          "Kalasataman peruskoulun hankesuunnitelma"))
+        rows = signals(self.conn)
+        for r in rows:
+            sig = json.loads(r["signal"])
+            self.assertEqual((r["case_id"], sig["case_id"]), ("HEL 2026-000123", "HEL 2026-000123"))
+            self.assertEqual(r["lifecycle"], "pre_tender")
+            self.assertEqual(sig["timeline_basis"], {"planning_start": None, "procurement": "estimated",
+                                                     "completion": "stated"})
+            self.assertEqual(sig["stakeholders"], [{"role": "decision_body", "name": "Kaupunginhallitus"},
+                                                   {"role": "contact", "name": "Projektinjohtaja"}])
+            self.assertEqual(sig["contact_hint"], "Education Division")
+            self.assertNotIn("@", r["signal"])
+        self.assertEqual(json.loads(rows[0]["signal"])["evidence"][0]["document_date"], "2026-09-14")
+
+    def test_tender_open_is_tendered(self):
+        add_case_doc(self.conn, 1)
+        extract.run(self.conn, FakeLLM(self.conn, lambda n, v: {"signals": [
+            signal(signal_stage="tender_open", lifecycle="pre_tender")]}), CAT)
+        self.assertEqual(signals(self.conn)[0]["lifecycle"], "tendered")
+
+    def test_concurrent_workers(self):
+        import time
+        for i in range(10):
+            add_chunk(self.conn, seq=i + 1)
+
+        def slow(n, v):
+            time.sleep(0.02)
+            if v["url"].endswith("doc4"):
+                raise LLMError("timeout")
+            return {"signals": [signal(project_name=f"School {v['url'][-1]}")]}
+
+        stats = extract.run(self.conn, FakeLLM(self.conn, slow), CAT, workers=4)
+        self.assertEqual((stats["signals_stored"], stats["errors"]), (9, 1))
+        names = [json.loads(r["signal"])["project_name"] for r in signals(self.conn)]
+        self.assertEqual(names, [f"School {i}" for i in "123567890"])   # stored in chunk order
+        ids = [r["signal_id"] for r in signals(self.conn)]
+        self.assertEqual(len(set(ids)), 9)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM llm_calls WHERE step='extract'").fetchone()[0], 10)
+        stats = extract.run(self.conn, FakeLLM(self.conn, lambda n, v: {"signals": []}), CAT, workers=4)
+        self.assertEqual(stats["llm_calls"], 1)   # only the failed chunk is retried
+
+
 if __name__ == "__main__":
     unittest.main()
