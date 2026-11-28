@@ -16,11 +16,11 @@ Python 3.11+:
 pip install -r requirements.txt
 python -m unittest -v
 python agent.py --discover-only --limit 120
-# Set OPENAI_API_KEY in your environment, then:
+# Set OPENROUTER_API_KEY in your environment, then:
 python agent.py --limit 120
 ```
 
-Use --reset-crawl to start the discovery frontier again. The default limit is 120 URLs per run; there is no project-budget or project-category filter. OPENAI_MODEL defaults to gpt-4.1-mini.
+Use --reset-crawl to start the discovery frontier again. The default limit is 120 URLs per run; there is no project-budget or project-category filter. OPENROUTER_MODEL defaults to openai/gpt-4.1-mini (OpenRouter model ID). All inference is billed through OpenRouter, not a direct OpenAI account. Set OPENROUTER_MODEL as a repository Actions variable to change models. No API key is needed for discovery-only runs. Authentication, credit and model-access failures are surfaced without printing credentials.
 
 ## Output
 - output/Helsinki-discovery.json: candidate document URLs without AI calls.
@@ -31,7 +31,7 @@ Use --reset-crawl to start the discovery frontier again. The default limit is 12
 - output/health.json: source types, visited and pending URLs, errors and empty documents.
 
 ## GitHub Actions
-Run the workflow manually in discovery-only mode first. Set OPENAI_API_KEY in repository Actions secrets for extraction. Scheduled runs are daily in discovery-only validation mode; changes to source code on main also trigger a free discovery run. AI extraction is opt-in via manual workflow dispatch with discovery_only=false and requires the API key. Scheduled extraction should be enabled only after validation. Tests run on pull requests without AI credentials. A successful main-branch extraction persists evidence and the crawl checkpoint. Reports are available as workflow artifacts.
+Run the workflow manually in discovery-only mode first. Set OPENROUTER_API_KEY in repository Actions secrets for extraction. Scheduled runs are daily in discovery-only validation mode; changes to source code on main also trigger a free discovery run. AI extraction is opt-in via manual workflow dispatch with discovery_only=false and requires the API key. Scheduled extraction should be enabled only after validation. Tests run on pull requests without AI credentials. A successful main-branch extraction persists evidence and the crawl checkpoint. Reports are available as workflow artifacts.
 
 ## Evidence and known limitations
 Quotes must occur in the supplied document text; this does not prove that the interpretation or numeric conversion is correct. Missing values remain null. Annual allocations, preliminary estimates and approved ceilings are distinct. Proposed future meeting decisions are not treated as actual approvals. Check the original source before use.

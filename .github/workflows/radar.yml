@@ -52,15 +52,16 @@ jobs:
       - name: Discover or extract
         id: collect
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          OPENROUTER_MODEL: ${{ vars.OPENROUTER_MODEL }}
           DISCOVERY_ONLY: ${{ github.event_name != 'workflow_dispatch' || inputs.discovery_only }}
           LIMIT: ${{ inputs.limit || 120 }}
         run: |
           if [ "$DISCOVERY_ONLY" = "true" ]; then
             python agent.py --city Helsinki --limit "$LIMIT" --discover-only
           else
-            if [ -z "$OPENAI_API_KEY" ]; then
-              echo "::error::AI extraction requires the OPENAI_API_KEY repository secret."
+            if [ -z "$OPENROUTER_API_KEY" ]; then
+              echo "::error::AI extraction requires the OPENROUTER_API_KEY repository secret."
               exit 2
             fi
             python agent.py --city Helsinki --limit "$LIMIT"

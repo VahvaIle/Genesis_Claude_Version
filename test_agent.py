@@ -99,4 +99,22 @@ class HelsinkiTests(unittest.TestCase):
         text,_=parse("https://www.hel.fi/fi","text/html",b"<main><table><tr><td>Project</td><td>2028</td><td>5</td></tr></table></main>")
         self.assertIn("Project | 2028 | 5",text)
 
+class OpenRouterTests(unittest.TestCase):
+    def test_client_uses_only_openrouter(self):
+        from agent import make_ai_client
+        with patch.dict("os.environ",{"OPENROUTER_API_KEY":"test-key","OPENAI_API_KEY":"wrong-key"},clear=True), patch("openai.OpenAI") as factory:
+            make_ai_client()
+        factory.assert_called_once_with(api_key="test-key",base_url="https://openrouter.ai/api/v1",timeout=90.0,max_retries=2)
+    def test_missing_openrouter_key_does_not_fall_back(self):
+        from agent import make_ai_client
+        with patch.dict("os.environ",{"OPENAI_API_KEY":"wrong-key"},clear=True):
+            with self.assertRaisesRegex(ValueError,"OPENROUTER_API_KEY"):
+                make_ai_client()
+    def test_model_selection(self):
+        from agent import model_name
+        with patch.dict("os.environ",{"OPENROUTER_MODEL":""},clear=True):
+            self.assertEqual(model_name(),"openai/gpt-4.1-mini")
+        with patch.dict("os.environ",{"OPENROUTER_MODEL":"google/gemini-2.5-flash"},clear=True):
+            self.assertEqual(model_name(),"google/gemini-2.5-flash")
+
 if __name__=="__main__": unittest.main()

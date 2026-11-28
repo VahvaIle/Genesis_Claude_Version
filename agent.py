@@ -228,6 +228,19 @@ def report(records,health):
                 if isinstance(m,dict): lines.append(f"  - Timeline: {m.get('date')} — {m.get('event')} ({m.get('date_type')})")
     return "\n".join(lines)+"\n"
 
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+DEFAULT_MODEL = "openai/gpt-4.1-mini"
+
+def make_ai_client():
+    from openai import OpenAI
+    api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+    if not api_key:
+        raise ValueError("OPENROUTER_API_KEY is required for AI extraction")
+    return OpenAI(api_key=api_key, base_url=OPENROUTER_BASE_URL, timeout=90.0, max_retries=2)
+
+def model_name():
+    return os.getenv("OPENROUTER_MODEL", "").strip() or DEFAULT_MODEL
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--city",choices=SOURCES,default="Helsinki")
@@ -239,8 +252,7 @@ def main():
     out=Path(args.out); out.mkdir(parents=True,exist_ok=True)
     client=None
     if not args.discover_only:
-        from openai import OpenAI
-        client=OpenAI()
+        client=make_ai_client()
     health=[]; records=[]
     state=out/"projects.json"
     old=json.loads(state.read_text()) if state.exists() else []
@@ -256,15 +268,27 @@ def main():
             new_state=None
         health.append(h)
         retry_urls=[]
+        h["ai_provider"]="OpenRouter" if client else None
+        h["ai_model"]=model_name() if client else None
+        h["extraction_successes"]=0
+        h["extraction_errors"]=0
+        fatal_api_error=False
         for doc in docs:
             digest=hashlib.sha256(("v2|"+doc["url"]+doc["text"]).encode()).hexdigest()
             if client and digest not in processed:
                 try:
-                    records.extend(extract(doc,client,os.getenv("OPENAI_MODEL","gpt-4.1-mini")))
+                    records.extend(extract(doc,client,model_name()))
                     processed.add(digest)
+                    h["extraction_successes"]+=1
                 except Exception as e:
-                    h["errors"].append({"url":doc["url"],"error":str(e)})
+                    code=getattr(e,"status_code",None)
+                    h["errors"].append({"url":doc["url"],"error":f"AI extraction failed ({type(e).__name__}; HTTP {code or 'unknown'})"})
+                    h["extraction_errors"]+=1
                     retry_urls.append(doc["url"])
+                    if code in {401,402,403,404}:
+                        fatal_api_error=True
+                        retry_urls.extend(d["url"] for d in docs if d["url"] != doc["url"])
+                        break
         if new_state is not None and not args.discover_only:
             for u in retry_urls:
                 new_state["checked"].pop(u,None)
@@ -280,6 +304,9 @@ def main():
         if new_state is not None:
             frontier.write_text(json.dumps(new_state,ensure_ascii=False,indent=2))
     print(json.dumps(health,ensure_ascii=False,indent=2))
+    if not args.discover_only and (fatal_api_error or (h["extraction_errors"] and not h["extraction_successes"])):
+        print("OpenRouter extraction failed; check the API key, credits, model access and health.json.")
+        raise SystemExit(2)
     if args.city=="Helsinki" and not any(h.get("decision_documents",0) or h.get("meeting_documents",0) for h in health):
         print("Coverage gate failed: no individual decision or meeting documents collected.")
         raise SystemExit(2)
