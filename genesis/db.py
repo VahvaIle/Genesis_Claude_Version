@@ -1,0 +1,169 @@
+"""SQLite storage for the signal pipeline (tables follow the workflow spec).
+
+Every pipeline step marks the rows it has handled, so each step is idempotent
+and can be re-run: a step only picks up rows whose marker column is NULL.
+"""
+import json
+import sqlite3
+from pathlib import Path
+
+DEFAULT_DB = Path("data") / "genesis.sqlite"
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS sources (
+    id INTEGER PRIMARY KEY,
+    org TEXT NOT NULL,
+    url TEXT NOT NULL UNIQUE,
+    adapter_type TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1
+);
+
+-- Step 1 (collect) inserts; step 2 (read) sets read_at after chunking.
+CREATE TABLE IF NOT EXISTS raw_documents (
+    id INTEGER PRIMARY KEY,
+    source_id INTEGER REFERENCES sources(id),
+    url TEXT NOT NULL,
+    content_hash TEXT NOT NULL UNIQUE,     -- sha256 of raw bytes: never re-process
+    doc_type TEXT,                         -- meeting_minutes | decision | agenda | budget | press_release | attachment | other
+    title TEXT,
+    org TEXT NOT NULL,                     -- e.g. "City of Helsinki"
+    department TEXT,                       -- e.g. "Education Division", NULL if unknown
+    published_at TEXT,                     -- ISO date if stated by the source, else NULL
+    retrieved_at TEXT NOT NULL,            -- ISO datetime UTC
+    content_type TEXT,
+    file_path TEXT,                        -- raw bytes on disk (relative to repo), may be NULL
+    text TEXT,                             -- extracted plain text (step 2 may fill it)
+    read_at TEXT,
+    read_error TEXT
+);
+CREATE INDEX IF NOT EXISTS raw_documents_url ON raw_documents(url);
+
+-- Step 2 inserts (one row per agenda item / section); step 3 fills filter_*; step 4 sets extracted_at.
+CREATE TABLE IF NOT EXISTS document_chunks (
+    id INTEGER PRIMARY KEY,
+    document_id INTEGER NOT NULL REFERENCES raw_documents(id),
+    seq INTEGER NOT NULL,
+    section_title TEXT,
+    text TEXT NOT NULL,
+    language TEXT,                         -- fi | sv | en | NULL
+    page INTEGER,                          -- first page of the chunk for PDFs, else NULL
+    keyword_hit INTEGER,                   -- 1/0 after keyword pre-check, NULL before
+    filter_result TEXT,                    -- JSON {"relevant":bool,"category":..,"reason":..,"method":"keyword"|"llm"}
+    filter_prompt_version TEXT,
+    filtered_at TEXT,
+    extracted_at TEXT,
+    extract_error TEXT,
+    UNIQUE(document_id, seq)
+);
+
+-- Step 4 inserts validated signals; step 5 sets merged_at.
+CREATE TABLE IF NOT EXISTS signals (
+    id INTEGER PRIMARY KEY,
+    signal_id TEXT NOT NULL UNIQUE,        -- sig_YYYY_MM_DD_NNNN
+    chunk_id INTEGER NOT NULL REFERENCES document_chunks(id),
+    signal TEXT NOT NULL,                  -- JSON, see genesis/signals.py
+    confidence REAL,
+    earliest_date TEXT,                    -- ISO date for sorting (parsed from expected_timeline)
+    prompt_version TEXT,
+    created_at TEXT NOT NULL,
+    merged_at TEXT
+);
+
+-- Step 5 creates/updates; step 6 fills relevance_score, sales_note, scored_at.
+CREATE TABLE IF NOT EXISTS projects (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    org TEXT NOT NULL,
+    department TEXT,
+    category TEXT,
+    current_stage TEXT,
+    earliest_date TEXT,
+    timeline TEXT,                         -- JSON expected_timeline of the latest signal
+    summary_en TEXT,
+    services_needed TEXT,                  -- JSON list (union over signals)
+    estimated_budget_eur REAL,
+    contact_hint TEXT,
+    embedding TEXT,                        -- JSON list of floats (or NULL); see genesis/merge.py
+    relevance_score INTEGER,
+    sales_note TEXT,
+    sales_note_prompt_version TEXT,
+    status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','sent','in_progress','dismissed')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    scored_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS project_signals (
+    project_id INTEGER NOT NULL REFERENCES projects(id),
+    signal_id INTEGER NOT NULL REFERENCES signals(id),
+    PRIMARY KEY (project_id, signal_id)
+);
+
+CREATE TABLE IF NOT EXISTS feedback (
+    id INTEGER PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES projects(id),
+    user TEXT,
+    verdict TEXT NOT NULL CHECK (verdict IN ('useful','not_useful','wrong')),
+    comment TEXT,
+    created_at TEXT NOT NULL
+);
+
+-- Every LLM call is logged (spec: monitoring for cost tracking and prompt tuning).
+CREATE TABLE IF NOT EXISTS llm_calls (
+    id INTEGER PRIMARY KEY,
+    step TEXT NOT NULL,                    -- filter | extract | merge | sales_note
+    model TEXT NOT NULL,
+    prompt_name TEXT NOT NULL,
+    prompt_version TEXT NOT NULL,
+    input_tokens INTEGER,
+    output_tokens INTEGER,
+    cost_usd REAL,
+    latency_ms INTEGER,
+    ok INTEGER NOT NULL,
+    error TEXT,
+    ref TEXT,                              -- e.g. "chunk:123", "project:7"
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS runs (
+    id INTEGER PRIMARY KEY,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    ok INTEGER,
+    stats TEXT                             -- JSON per-step counters
+);
+
+-- Small key/value store for adapter state (e.g. the Helsinki crawl frontier).
+CREATE TABLE IF NOT EXISTS state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+"""
+
+
+def connect(path=DEFAULT_DB):
+    """Open (and create if needed) the database. Use ':memory:' in tests."""
+    if str(path) != ":memory:":
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path))
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.executescript(SCHEMA)
+    return conn
+
+
+def now():
+    import datetime as dt
+    return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+
+
+def get_state(conn, key, default=None):
+    row = conn.execute("SELECT value FROM state WHERE key=?", (key,)).fetchone()
+    return json.loads(row["value"]) if row else default
+
+
+def set_state(conn, key, value):
+    conn.execute(
+        "INSERT INTO state(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        (key, json.dumps(value, ensure_ascii=False)),
+    )
