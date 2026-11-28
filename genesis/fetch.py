@@ -12,12 +12,14 @@ import requests
 from bs4 import BeautifulSoup
 from pypdf import PdfReader
 
+# The ONLY sites the system may fetch from (owner's decision, 2026-11-28): the City of
+# Helsinki's official decisions portal, its main site and its document publication host.
+# Every request is checked against this set regardless of what an adapter or config asks
+# for. To add a new organisation, the owner must first approve its official sites here.
+OFFICIAL_HOSTS = frozenset({"paatokset.hel.fi", "www.hel.fi", "hel.fi", "ahjojulkaisu.hel.fi"})
+
 HOSTS = {
-    "Helsinki": {"paatokset.hel.fi","ahjojulkaisu.hel.fi","www.hel.fi","hel.fi"},
-    "Espoo": {"espoo.oncloudos.com","www.espoo.fi","espoo.fi"},
-    "Tampere": {"tampere.cloudnc.fi","www.tampere.fi"},
-    "Vantaa": {"paatokset.vantaa.fi","www.vantaa.fi","vantaa.fi","vantaa.cloudnc.fi","besluten.vantaa.fi"},
-    "Oulu": {"asiakirjat.ouka.fi","www.ouka.fi","ouka.fi"},
+    "Helsinki": set(OFFICIAL_HOSTS),
 }
 SESSION = requests.Session()
 SESSION.headers.update({"User-Agent":"GenesisAI/0.1 (public municipal decision research)"})
@@ -26,9 +28,8 @@ MAX_BYTES = 25_000_000
 
 def allowed_hosts(scope):
     """`scope` is a city name from HOSTS (legacy API) or an iterable of host names (adapters)."""
-    if isinstance(scope, str):
-        return HOSTS[scope]
-    return set(scope)
+    hosts = HOSTS.get(scope, set()) if isinstance(scope, str) else set(scope)
+    return hosts & OFFICIAL_HOSTS
 
 
 def permitted(scope, url):
