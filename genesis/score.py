@@ -241,6 +241,10 @@ def run(conn, llm, catalogue, note_threshold=NOTE_THRESHOLD, today=None, workers
             fb = _feedback(conn, p["id"])
             parts = score_breakdown(p, _project_signals(conn, p["id"]), catalogue, fb, today_d)
             score = max(0, min(100, sum(parts.values())))
+            if catalogue.get("project_types"):
+                # company profile: score x the best weight among the project's services
+                from .services import best_weight
+                score = int(round(score * best_weight(p, catalogue)))
             active = is_active(p)
             stats["active" if active else "inactive"] += 1
             conn.execute("UPDATE projects SET relevance_score=? WHERE id=?", (score, p["id"]))

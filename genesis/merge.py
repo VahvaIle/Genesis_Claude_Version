@@ -339,6 +339,8 @@ def refresh_project(conn, project_id, embed_fn=embed, today=None):
             latest["budget_confidence"] = s.get("budget_confidence") or "stated"
         if s.get("category") and (s["category"] != "other" or "category" not in latest):
             latest["category"] = s["category"]
+        if s.get("project_type"):
+            latest["project_type"] = s["project_type"]
     has_timeline = any(timeline.values())
     lifecycle = merge_lifecycle(sigs) or ("tendered" if stage == "tender_open" else "pre_tender")
     services = list(dict.fromkeys(sv for x in sigs for sv in x["sig"].get("services_needed") or []))
@@ -364,6 +366,8 @@ def refresh_project(conn, project_id, embed_fn=embed, today=None):
          json.dumps(case_ids, ensure_ascii=False), lifecycle,
          json.dumps(merge_stakeholders(sigs), ensure_ascii=False), first_seen, last_event,
          proc, proc_basis, dbmod.now(), project_id))
+    if latest.get("project_type"):
+        conn.execute("UPDATE projects SET project_type=? WHERE id=?", (latest["project_type"], project_id))
 
 
 def _create_project(conn, sig, ts):

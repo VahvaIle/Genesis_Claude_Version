@@ -1,3 +1,4 @@
+from tests import LEGACY_CATALOGUE
 import json
 import os
 import tempfile
@@ -8,7 +9,7 @@ from genesis import catalogue, db, digest, merge, score
 from genesis.llm import FakeLLM
 from tests.test_merge import add_signal, school_signals
 
-CAT = catalogue.load()
+CAT = catalogue.load(LEGACY_CATALOGUE)
 EVIL = 'Koulun <script>alert("x")</script> & "lainaus" | putki'
 
 

@@ -1,0 +1,13 @@
+# The company Genesis works for (owner-editable).
+name: Construction and project management company
+description: >-
+  Sells main contracting, renovation, construction and client-side project management,
+  building services and site / infrastructure works to Finnish public buyers.
+
+# Weight per service id (config/services.yaml). Core services weigh 1.0; everything else 0.2
+# and is hidden by default in the dashboard ("Core services" filter).
+# Project score = base score x the best weight among the project's services.
+# A project with no core service never shows as Act now (it is capped at Monitor).
+core_services: [project_management, main_contract, renovation, building_services, infrastructure_works]
+core_weight: 1.0
+other_weight: 0.2

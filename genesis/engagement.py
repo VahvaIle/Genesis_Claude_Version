@@ -856,7 +856,12 @@ def run(conn, catalogue, today=None, cycles=None, timing=None, services_for=None
     ts, keep = dbmod.now(), set()
     for p in projects:
         stats["projects"] += 1
-        opps = analyse(model, p, events[p["id"]], (services_for or _services_for)(p, catalogue), today)
+        if services_for is None:
+            from .services import services_for as default_services
+            svc_list = default_services(p, catalogue)
+        else:
+            svc_list = services_for(p, catalogue)
+        opps = analyse(model, p, events[p["id"]], svc_list, today)
         for o in opps:
             keep.add((p["id"], o["service_id"], o["milestone"]))
             stats[o["classification"]] += 1

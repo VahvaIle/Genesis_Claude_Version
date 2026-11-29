@@ -87,7 +87,9 @@ def run(conn, *, steps=ALL_STEPS, limit=120, ai_limit=None, llm=None, cat=None, 
             except ImportError:
                 stats["engage"] = {"skipped": "genesis.engagement not available"}
             else:
-                stats["engage"] = _timed(engagement.run, conn, cat)
+                from . import relevance
+                stats["relevance"] = _timed(relevance.run, conn)
+                stats["engage"] = _timed(engagement.run, conn, cat, cap=relevance.cap(cat))
                 conn.commit()
         if "sales_note" in steps:
             from . import notes

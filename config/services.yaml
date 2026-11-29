@@ -1,0 +1,112 @@
+# Services a Genesis user can sell into a public project (owner-editable).
+#
+# Timing in the project cycle: each service is procured relative to one milestone of the
+# category's cycle (config/cycles.json): `anchor` + `offset_months` (negative = before).
+# Values are written-down Helsinki practice and starting assumptions, to be tuned with sales.
+#   lead_time_months: how long before that procurement a supplier should start talking to the
+#   buyer (min / typical / max; adjusted for budget and complexity, see config/timing.yaml).
+#   supplier_profile: what kind of company should make contact, and how.
+#   categories: project categories (genesis/signals.py) the service usually applies to.
+#   keywords: Finnish / Swedish stems that suggest the service (shown to the extraction model).
+#
+# project_types: the construction services a project of that type normally needs. They are
+# added to the services the extraction model assigns (with a quote), so an obvious need is not
+# missed when the document does not spell it out.
+
+services:
+  - id: project_management
+    name: Project and construction management
+    anchor: design_procurement
+    offset_months: -1            # client-side project management is procured before (or with) design
+    lead_time_months: {min: 6, typical: 12, max: 18}
+    supplier_profile: >-
+      Client-side project and construction management firm (rakennuttaminen, projektinjohto) with
+      public school, daycare or infrastructure references; contact the responsible unit's project
+      manager before the design tender to offer management from the needs assessment onwards.
+    categories: [education_building, health_social_building, other_building, housing, infrastructure, transport]
+    keywords: [rakennuttaminen, projektinjohto, projektinjohtourakka, hankkeen johto, byggherre]
+
+  - id: design
+    name: Design (architecture, structural, MEP)
+    anchor: design_procurement
+    offset_months: 0
+    lead_time_months: {min: 6, typical: 12, max: 18}
+    supplier_profile: >-
+      Architecture or engineering office with public-building references; ask the responsible unit
+      for market dialogue before the main designer (pääsuunnittelija) tender is published.
+    categories: [education_building, health_social_building, other_building, housing, infrastructure, transport]
+    keywords: [suunnittelu, pääsuunnittelija, arkkitehti, suunnittelija, planering]
+
+  - id: main_contract
+    name: Main contract
+    anchor: construction_procurement
+    offset_months: 0             # tendered after design, once the project plan and budget are approved
+    lead_time_months: {min: 6, typical: 12, max: 18}
+    supplier_profile: >-
+      General contractor with public-sector new-build references; meet the client-side project
+      manager after the project plan is approved and before the tender documents are written.
+    categories: [education_building, health_social_building, other_building, housing]
+    keywords: [urakka, uudisrakennus, rakentaminen, pääurakka, kokonaisurakka, entreprenad]
+
+  - id: renovation
+    name: Renovation and refurbishment
+    anchor: construction_procurement
+    offset_months: 0
+    lead_time_months: {min: 6, typical: 12, max: 18}
+    supplier_profile: >-
+      Renovation contractor with experience of occupied public buildings and decanting
+      (väistötilat); contact the responsible unit when the project plan is approved to discuss
+      phasing and contract model.
+    categories: [education_building, health_social_building, other_building, housing]
+    keywords: [peruskorjaus, perusparannus, korjaus, saneeraus, renovering, ombyggnad]
+
+  - id: building_services
+    name: Building services (HVAC, electrical, plumbing)
+    anchor: construction_procurement
+    offset_months: 0             # tendered with or as side contracts of the main contract
+    lead_time_months: {min: 4, typical: 9, max: 15}
+    supplier_profile: >-
+      HVAC, electrical or plumbing contractor with public-building references; contact the
+      project manager during design to discuss side-contract packages and energy targets.
+    categories: [education_building, health_social_building, other_building, housing]
+    keywords: [talotekniikka, LVI, sähkö, ilmanvaihto, putki, ventilation, el]
+
+  - id: infrastructure_works
+    name: Infrastructure and site works
+    anchor: construction_procurement
+    offset_months: 0
+    lead_time_months: {min: 4, typical: 9, max: 15}
+    supplier_profile: >-
+      Civil-works contractor (streets, yards, utilities) with City of Helsinki references; contact
+      the Urban Environment Division's street and park planning unit once the street plan is
+      approved.
+    categories: [infrastructure, transport, energy_environment, education_building, housing]
+    keywords: [katu, puisto, piha, kunnallistekniikka, raitiotie, silta, gata, park]
+
+  - id: furniture_fixtures
+    name: Furniture and fixtures
+    anchor: completion
+    offset_months: -4            # procured 3-6 months before completion
+    lead_time_months: {min: 3, typical: 6, max: 9}
+    supplier_profile: >-
+      Furniture and fixtures supplier with school and care-facility references; contact the user
+      unit (e.g. the Education Division) about half a year before the building is completed.
+    categories: [education_building, health_social_building, other_building]
+    keywords: [kalusteet, kalustus, irtaimisto, möbler]
+
+  - id: other
+    name: Other (non-construction)
+    anchor: "@procurement"
+    offset_months: 0
+    lead_time_months: {min: 4, typical: 8, max: 14}
+    supplier_profile: >-
+      Not a construction service (IT, consulting, care or other services); shown only when
+      "All services" is selected.
+    categories: [IT, services, health_social_services, other]
+    keywords: []
+
+project_types:
+  new_build: [project_management, design, main_contract, building_services, furniture_fixtures]
+  renovation: [project_management, design, renovation, building_services, furniture_fixtures]
+  infrastructure: [project_management, design, infrastructure_works]
+  other: [other]

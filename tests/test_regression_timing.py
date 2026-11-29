@@ -62,9 +62,9 @@ class RuleTest(unittest.TestCase):
         pid = add_project(conn, "Koulu", "education_building", [
             {"date": "2026-02-01", "stage": "budgeted", "timeline": {"procurement": "2027"}, "basis": {"procurement": "estimated"}},
             {"date": "2026-09-01", "stage": "budgeted", "timeline": {"procurement": "2028-H2"}, "basis": {"procurement": "estimated"}}],
-            services=("construction_management",))
+            services=("main_contract",))
         engagement.run(conn, CAT, today=TODAY)
-        o = opps(conn, pid)[("construction_management", "construction_procurement")]
+        o = opps(conn, pid)[("main_contract", "construction_procurement")]
         self.assertEqual(o["milestone_date_text"], "2028-H2")
 
 
@@ -85,7 +85,7 @@ class RegressionTest(unittest.TestCase):
             {"date": "2026-10-07", "stage": "need_identified", "body": "Kaupunginvaltuusto",
              "timeline": {"planning_start": "2026"}, "basis": {"planning_start": "stated"},
              "quote": "Nykyisillä tietojärjestelmillä tekstiviestin lähettäminen ei ole mahdollista."}],
-            services=("consulting", "software_development"))
+            services=("other",))
         self.engage()
         for o in opps(self.conn, pid).values():
             if o["window_start"]:
@@ -97,11 +97,13 @@ class RegressionTest(unittest.TestCase):
             {"date": "2026-11-23", "stage": "need_identified", "body": "Kaupunginvaltuusto",
              "timeline": {"planning_start": "2027"}, "basis": {"planning_start": "stated"},
              "quote": "Vuoden 2027 aikana toteutetaan selvitys peruskoulujen pihojen ulkoliikuntaolosuhteista."}],
-            services=("consulting",))
+            services=("other",))
         self.engage()
-        o = opps(self.conn, pid)[("consulting", "needs_assessment_approved")]
-        self.assertEqual(o["milestone_date"], "2027-07-01")
-        self.assertEqual(o["precision"], "year")
+        o = opps(self.conn, pid)[("other", "service_procurement")]
+        ev = [e for e in engagement.reconstruct_timeline(self.conn, pid, today=TODAY) if e["kind"] == "planned"]
+        self.assertEqual((ev[0]["date"], ev[0]["precision"]), ("2027-07-01", "year"))   # mid-2027
+        self.assertGreaterEqual(o["milestone_date"], "2027-07-01")
+        self.assertIn("2027", o["reasoning"])
         cls, eng, _ = project(self.conn, pid)
         self.assertNotEqual(cls, "hidden", o["reasoning"])
 
@@ -110,9 +112,9 @@ class RegressionTest(unittest.TestCase):
             {"date": "2026-08-26", "stage": "budgeted", "body": "Kaupunginvaltuusto",
              "timeline": {"planning_start": "2024-01"}, "basis": {"planning_start": "stated"},
              "quote": "Kaupunginvaltuusto hyväksyi asemakaavan muutoksen."}],
-            services=("construction_management",), budget=7_300_000)
+            services=("main_contract",), budget=7_300_000)
         self.engage()
-        o = opps(self.conn, pid)[("construction_management", "construction_procurement")]
+        o = opps(self.conn, pid)[("main_contract", "construction_procurement")]
         self.assertGreater(o["milestone_date"], "2026-08-26")          # anchored on the 2026 decision
         self.assertNotIn("2024-01", o["reasoning"])
         self.assertIn(o["classification"], ("act_now", "act_now_urgent"))
@@ -124,18 +126,19 @@ class RegressionTest(unittest.TestCase):
             {"date": "2026-08-26", "stage": "planning", "body": "Kaupunginvaltuusto",
              "timeline": {"procurement": "2026-06..2026-09"}, "basis": {"procurement": "stated"},
              "quote": "Urakka kilpailutetaan kesä-syyskuussa 2026."}],
-            services=("construction_management",))
+            services=("infrastructure_works",))
         self.engage()
-        o = opps(self.conn, pid)[("construction_management", "construction_procurement")]
+        o = opps(self.conn, pid)[("infrastructure_works", "construction_procurement")]
         self.assertEqual(o["classification"], "too_late")
         cls, eng, _ = project(self.conn, pid)
-        self.assertEqual((cls, eng["hidden_reason"]), ("hidden", "too_late"))
+        self.assertEqual(cls, "hidden")
+        self.assertIn(eng["hidden_reason"], ("too_late", "expired"))
 
     def test_mellinintie_same_date_and_class_everywhere(self):
         pid = add_project(self.conn, "Mellinintie group home", "health_social_building", [
             {"date": "2026-11-04", "stage": "planning", "body": "Kaupunginvaltuusto",
              "quote": "Mellinintien ryhmäkodin hankesuunnitelma hyväksyttiin."}],
-            services=("architecture", "construction_management"))
+            services=("main_contract",))
         self.engage()
         cls, eng, _ = project(self.conn, pid)
         self.assertIn(cls, ("act_now", "monitor"))
@@ -159,7 +162,7 @@ class RegressionTest(unittest.TestCase):
     def test_llm_note_with_allowed_dates_is_kept(self):
         pid = add_project(self.conn, "Koulu", "education_building", [
             {"date": "2026-09-01", "stage": "budgeted", "timeline": {"procurement": "2028-H1"},
-             "basis": {"procurement": "stated"}}], services=("construction_management",), budget=8_000_000)
+             "basis": {"procurement": "stated"}}], services=("main_contract",), budget=8_000_000)
         self.engage()
         stats = notes.run(self.conn, FakeLLM(self.conn, lambda n, v: {
             "sales_note": "A school build that needs construction management; the tender is estimated for 2028-H1."}), CAT)

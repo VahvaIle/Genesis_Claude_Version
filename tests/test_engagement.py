@@ -1,3 +1,4 @@
+from tests import LEGACY_CATALOGUE
 import copy
 import datetime as dt
 import json
@@ -5,7 +6,7 @@ import unittest
 
 from genesis import catalogue, db, engagement
 
-CAT = catalogue.load()
+CAT = catalogue.load(LEGACY_CATALOGUE)
 TODAY = "2026-11-28"
 _n = [0]
 
