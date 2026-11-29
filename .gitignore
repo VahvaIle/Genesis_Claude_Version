@@ -11,3 +11,5 @@ data/*.gz
 data/*.sqlite-wal
 data/*.sqlite-shm
 .claude/
+output/*.sqlite
+output/.regression.log

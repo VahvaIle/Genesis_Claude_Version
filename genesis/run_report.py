@@ -138,13 +138,20 @@ def _examples(conn, n):
     for pid, name, c, score, e, budget in conn.execute(sql, (n,)).fetchall():
         ed = _json(e) or {}
         window = None
+        best = ed.get("best") or {}
+        if best.get("window_start"):
+            # the opportunity the project's class and next step come from (genesis/engagement.py)
+            window = {"service": best.get("service_id"), "start": best.get("window_start"),
+                      "end": best.get("window_end"), "classification": best.get("classification")}
         try:
+            if window:
+                raise StopIteration
             w = conn.execute("SELECT service_id,window_start,window_end,classification FROM opportunities "
                              "WHERE project_id=? ORDER BY CASE classification WHEN 'act_now' THEN 0 WHEN 'monitor' THEN 1 ELSE 2 END, window_start LIMIT 1",
                              (pid,)).fetchone()
             if w:
                 window = {"service": w[0], "start": w[1], "end": w[2], "classification": w[3]}
-        except Exception:
+        except (Exception, StopIteration):
             pass
         url = None
         try:
