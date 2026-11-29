@@ -130,6 +130,31 @@ class NotAProjectTest(unittest.TestCase):
                "evidence": [{"quote_original": "Aukio peruskorjataan vuosikymmenen vaihteessa."}]}
         self.assertIsNone(relevance.signal_reason(sig, "Valtuutettu Rauramon aloite Olympiastadionin etukentästä"))
 
+    def test_pilot4_findings(self):
+        youth = {"project_name": "Outdoor lighting improvement in Northern Helsinki", "signal_stage": "need_identified",
+                 "expected_timeline": {}, "evidence": [{"quote_original": "Valaistusta parannetaan tarpeen mukaan."}]}
+        self.assertEqual(relevance.signal_reason(youth, "Kaupunkiympäristölautakunnan vastaus nuorten aloitteeseen"),
+                         "initiative_only")
+        sale = {"project_name": "Pre-sale of plots in Kruunuvuorenranta", "signal_stage": "planning",
+                "expected_timeline": {"completion": "2028"},
+                "evidence": [{"quote_original": "Kaupunginvaltuusto hyväksyi tonttien esisopimuksen."}]}
+        self.assertEqual(relevance.signal_reason(sale, "Kiinteistökauppa"), "land_sale")
+        school = {"project_name": "New school and daycare buildings, Hermanni", "signal_stage": "planning",
+                  "summary_en": "Leasing principles for plot 21689/1 where a new school and daycare will be built.",
+                  "expected_timeline": {}, "evidence": [{"quote_original": "Tontille rakennetaan koulu ja päiväkoti."}]}
+        self.assertIsNone(relevance.signal_reason(school, "Vuokrausperiaatteiden määrittäminen tontille 21689/1"))
+
+    def test_project_mostly_regulation_is_excluded(self):
+        conn = db.connect(":memory:")
+        sigs = [{"date": "2026-10-01", "stage": "planning", "quote": "Rakennusjärjestyksen uusiminen, aidat.",
+                 "title": "Rakennusjärjestyksen uusiminen"} for _ in range(4)]
+        sigs.append({"date": "2026-10-01", "stage": "planning", "quote": "Katujen ja aukioiden päällysteet uusitaan.",
+                     "title": "Ohjeet"})
+        pid = add_project(conn, "Building code renewal", "other", sigs, services=())
+        run_engage(conn)
+        cls, _, rc = pclass(conn, pid)
+        self.assertEqual((cls, rc), ("hidden", "not_a_project:regulation"))
+
     def test_real_school_project_is_kept(self):
         sig = {"project_name": "New school", "signal_stage": "planning", "expected_timeline": {},
                "evidence": [{"quote_original": "Hankkeen enimmäishinta on 32 miljoonaa euroa."}]}

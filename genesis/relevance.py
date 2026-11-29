@@ -12,20 +12,36 @@ Sources of a reason, first match wins:
 3. initiative only: the document is a council initiative (aloite) and the signal states no
    plan, budget or date beyond the proposal itself (stage need_identified, empty timeline,
    no budget). An initiative ANSWER that states planned work keeps its dates and stays.
-A project is excluded only when EVERY one of its signals has a reason.
+A project is excluded when MORE THAN HALF of its signals have a reason. Land sales (the city
+selling or reserving a plot for a developer) are excluded too: they are not public procurements.
 """
 import json
 import re
 
-REASONS = ("policy", "regulation", "curriculum", "company_finance", "initiative_only", "zoning_base_map")
+REASONS = ("policy", "regulation", "curriculum", "company_finance", "initiative_only", "zoning_base_map",
+           "land_sale")
 RULES = [
     ("regulation", re.compile(r"rakennusjärjestyk|rakennusjärjestys|building code|järjestyssään|byggnadsordning", re.I)),
     ("curriculum", re.compile(r"opetussuunnitelm|curriculum|läroplan|\bS2[- ]", re.I)),
     ("company_finance", re.compile(r"lainakan|tilinpäätö|konserni|tytäryhteis|loan stock|financial statement|"
                                    r"taseen|bokslut|koncern", re.I)),
     ("zoning_base_map", re.compile(r"pohjakart|base map|baskarta", re.I)),
+    # the city SELLING or leasing out a plot to a developer is not a public procurement
+    ("land_sale", re.compile(r"tontin myyn|tonttien myyn|tontin varaus|tonttien varaus|myydään .{0,40}tont|"
+                             r"esisopimu|kiinteistökaup|maanvuokrasopim|tontinluovutu|plot sale|sale of (the )?plot|"
+                             r"land sale|pre-sale|preliminary sales? agreement|real estate sale|tomtförsälj|"
+                             r"hintakilpailu|hinta- ja laatukilpailu|tonttikilpailu|sale of .{0,40}plots?|"
+                             r"pre-?contract .{0,30}sale|plots? .{0,30}(for sale|sold|lease competition)|"
+                             r"(leasing|lease) .{0,60}plot", re.I)),
 ]
-INITIATIVE = re.compile(r"aloite|aloitteen|aloitteesta|motion|initiative", re.I)
+# every inflection: aloite, aloitteen, aloitteeseen, aloitteesta, ryhmäaloite, kuntalaisaloite ...
+# a plot deal that comes with a NEW public building (school, daycare, library ...) still leads to
+# construction work: keep it (e.g. Hermanni plot 21689/1: leasing terms for a new school + daycare)
+PUBLIC_BUILD = re.compile(r"new (primary |comprehensive )?(school|daycare|day-care|library|kindergarten)|"
+                          r"uusi (koulu|päiväkoti|kirjasto)|uuden (koulun|päiväkodin)|"
+                          r"(koulu|school).{0,40}(päiväkoti|daycare)", re.I)
+INITIATIVE = re.compile(r"aloit(e|te)|motion|initiative", re.I)
+MAJORITY = 0.5      # a project is excluded when MORE than half of its signals are not-a-project
 
 
 def _j(v, default):
@@ -46,9 +62,12 @@ def signal_reason(sig, item_title=None):
     r = sig.get("not_a_project")
     if r in REASONS:
         return r
-    text = _text(sig)
+    text = _text(sig) + " " + (item_title or "")
     for reason, pat in RULES:
         if pat.search(text):
+            if reason == "land_sale" and PUBLIC_BUILD.search(text) and not re.search(
+                    r"re-?leas|lease renewal|vuokrasopimuksen jatk|jatkaminen", text, re.I):
+                continue
             return reason
     timeline = sig.get("expected_timeline") or {}
     is_initiative = INITIATIVE.search(item_title or "") or INITIATIVE.search(text)
@@ -70,8 +89,12 @@ def run(conn):
             signal_reason(_j(r["signal"], {}), r["item_title"] or r["parent_title"]))
     for pid, reasons in sigs.items():
         stats["projects"] += 1
-        if reasons and all(reasons):
-            reason = max(set(reasons), key=reasons.count)
+        flagged = [r for r in reasons if r]
+        # Excluded when most signals are not-a-project: one regulation document can yield dozens of
+        # "projects" (fences, yard heights, ...) that merge into one; a stray unflagged row must not
+        # keep the regulation on the sales list.
+        if reasons and len(flagged) > MAJORITY * len(reasons):
+            reason = max(set(flagged), key=flagged.count)
             cls = f"not_a_project:{reason}"
             stats["excluded"] += 1
             stats["reasons"][reason] = stats["reasons"].get(reason, 0) + 1

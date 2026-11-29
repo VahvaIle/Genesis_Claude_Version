@@ -25,7 +25,8 @@ TIMELINE_KEYS = ["planning_start", "procurement", "completion"]
 LIFECYCLES = ["pre_tender", "tendered", "in_implementation", "completed", "cancelled", "postponed"]
 ACTIVE_LIFECYCLES = {"pre_tender", "postponed"}
 PROJECT_TYPES = ["new_build", "renovation", "infrastructure", "other"]
-NOT_A_PROJECT = ["policy", "regulation", "curriculum", "company_finance", "initiative_only", "zoning_base_map"]
+NOT_A_PROJECT = ["policy", "regulation", "curriculum", "company_finance", "initiative_only", "zoning_base_map",
+                 "land_sale"]
 TIMELINE_BASIS = ["stated", "estimated"]   # stated = explicit in the source; estimated = source gives an estimate/target
 STAKEHOLDER_ROLES = ["decision_body", "responsible_unit", "presenter", "contact", "user_unit",
                      "contractor", "partner", "other"]
