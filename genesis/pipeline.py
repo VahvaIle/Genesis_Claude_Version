@@ -12,15 +12,31 @@ from pathlib import Path
 
 from . import db as dbmod
 from . import catalogue as catmod
-from .llm import LLM, LLMError
+from .llm import LLM, BudgetExceeded, LLMError
+from .llm_cache import DEFAULT_CACHE, CostBudget, LLMCache
 
 AI_STEPS = ("filter", "extract", "merge", "score")
 ALL_STEPS = ("collect", "read") + AI_STEPS + ("engage",)
 
 
+def select_run_docs(conn, max_docs):
+    """Ids of at most `max_docs` documents that still have AI work (unfiltered chunks, or
+    relevant chunks not yet extracted), richest and newest first (filter.PRIORITY_ORDER)."""
+    from .filter import PRIORITY_ORDER
+    rows = conn.execute(
+        "SELECT d.id FROM document_chunks c JOIN raw_documents d ON d.id = c.document_id"
+        " LEFT JOIN raw_documents p ON p.id = d.attachment_of"
+        " WHERE c.filtered_at IS NULL OR (c.extracted_at IS NULL"
+        " AND json_extract(c.filter_result, '$.relevant') = 1)"
+        " ORDER BY " + PRIORITY_ORDER).fetchall()
+    return list(dict.fromkeys(r["id"] for r in rows))[:max_docs]
+
+
 def run(conn, *, steps=ALL_STEPS, limit=120, ai_limit=None, llm=None, cat=None, get=None,
-        digest=False, digest_since_days=7, out_dir="output", log=print):
-    """Run the requested steps in order. Returns (ok, stats). Stops at a fatal AI error."""
+        digest=False, digest_since_days=7, out_dir="output", log=print, max_docs=None):
+    """Run the requested steps in order. Returns (ok, stats). A fatal AI error (auth, credits)
+    stops the AI steps; reaching the cost cap (BudgetExceeded) stops the AI steps too, but the
+    deterministic steps and the outputs still run, so every run writes its results."""
     from . import collect, read  # imported lazily so a no-AI run needs no AI modules
     stats, ok = {}, True
     run_id = conn.execute("INSERT INTO runs(started_at) VALUES (?)", (dbmod.now(),)).lastrowid
@@ -39,18 +55,30 @@ def run(conn, *, steps=ALL_STEPS, limit=120, ai_limit=None, llm=None, cat=None, 
         if any(s in steps for s in AI_STEPS):
             from . import filter as filtermod, extract, merge, score
             llm = llm or LLM(conn)
-            if "filter" in steps:
-                stats["filter"] = _timed(filtermod.run, conn, llm, limit=ai_limit)
+            if max_docs:
+                docs = select_run_docs(conn, max_docs)
+                dbmod.set_run_scope(conn, docs)
+                stats["max_docs"] = {"limit": max_docs, "documents": len(docs)}
+            try:
+                if "filter" in steps:
+                    stats["filter"] = _timed(filtermod.run, conn, llm, limit=ai_limit)
+                    conn.commit()
+                if "extract" in steps:
+                    stats["extract"] = _timed(extract.run, conn, llm, cat, limit=ai_limit)
+                    conn.commit()
+                if "merge" in steps:
+                    stats["merge"] = _timed(merge.run, conn, llm)
+                    conn.commit()
+                if "score" in steps:
+                    stats["score"] = _timed(score.run, conn, llm, cat)
+                    conn.commit()
+            except BudgetExceeded as e:
                 conn.commit()
-            if "extract" in steps:
-                stats["extract"] = _timed(extract.run, conn, llm, cat, limit=ai_limit)
-                conn.commit()
-            if "merge" in steps:
-                stats["merge"] = _timed(merge.run, conn, llm)
-                conn.commit()
-            if "score" in steps:
-                stats["score"] = _timed(score.run, conn, llm, cat)
-                conn.commit()
+                stats["stopped_at_cap"] = str(e)
+                log(f"Cost cap reached: {e}. Remaining AI work waits for the next run.")
+            finally:
+                if max_docs:
+                    dbmod.set_run_scope(conn, None)
         if "engage" in steps:
             # Deterministic (no AI): recomputed every run because classes depend on today's date.
             try:
@@ -68,6 +96,9 @@ def run(conn, *, steps=ALL_STEPS, limit=120, ai_limit=None, llm=None, cat=None, 
         log(f"AI step stopped: {e}. Check OPENROUTER_API_KEY, credits and model access.")
     finally:
         stats["llm_usage"] = llm_usage(conn, since_run=run_id)
+        if llm is not None:
+            stats["cost"] = {"spent_usd": round(llm.budget.spent, 4), "cap_usd": llm.budget.max_usd,
+                             "cache_hits": llm.cache_hits, "cache_saved_usd": round(llm.cache_saved_usd, 4)}
         conn.execute("UPDATE runs SET finished_at=?, ok=?, stats=? WHERE id=?",
                      (dbmod.now(), int(ok), json.dumps(stats, ensure_ascii=False, default=str), run_id))
         conn.commit()
@@ -130,6 +161,14 @@ def main(argv=None):
     p.add_argument("--digest", action="store_true", help="build (and send, if configured) the weekly digest")
     p.add_argument("--digest-only", action="store_true", help="only build/send the digest")
     p.add_argument("--out", default="output")
+    p.add_argument("--allow-paid", action="store_true",
+                   help="allow paid OpenRouter calls (without it only cached answers are used)")
+    p.add_argument("--max-cost-usd", type=float, default=1.00,
+                   help="stop AI calls before this run's cost would pass this many USD (default 1.00)")
+    p.add_argument("--max-docs", type=int, default=200,
+                   help="max documents whose chunks the AI steps process in this run (default 200; 0 = no cap)")
+    p.add_argument("--cache", default=os.getenv("GENESIS_LLM_CACHE", str(DEFAULT_CACHE)),
+                   help="LLM answer cache (replayed for free); 'none' disables it")
     a = p.parse_args(argv)
 
     steps = ALL_STEPS
@@ -144,7 +183,15 @@ def main(argv=None):
         steps = ()
 
     conn = dbmod.connect(a.db)
-    ok, stats = run(conn, steps=steps, limit=a.limit, ai_limit=a.ai_limit, digest=a.digest or a.digest_only, out_dir=a.out)
+    llm = None
+    if any(s in steps for s in AI_STEPS):
+        cache = None if a.cache == "none" else LLMCache(a.cache)
+        llm = LLM(conn, cache=cache, budget=CostBudget(a.max_cost_usd), allow_paid=a.allow_paid)
+        if not a.allow_paid:
+            print("Paid AI calls are off (no --allow-paid): only cached answers are used; "
+                  "uncached work stops the AI steps.")
+    ok, stats = run(conn, steps=steps, limit=a.limit, ai_limit=a.ai_limit, llm=llm,
+                    digest=a.digest or a.digest_only, out_dir=a.out, max_docs=a.max_docs or None)
     print(json.dumps(stats, ensure_ascii=False, indent=2, default=str))
     coll = stats.get("collect") or {}
     if "collect" in steps and coll.get("errors") and not coll.get("new_documents") and not coll.get("duplicates"):

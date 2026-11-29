@@ -194,6 +194,10 @@ MIGRATIONS = {
         "attachment_of": "INTEGER",   # raw_documents.id of the item page this attachment belongs to
         "rule_result": "TEXT",        # JSON from the deterministic pre-filter on titles (genesis/rules.py)
     },
+    "llm_calls": {
+        "cached": "INTEGER",          # 1 = answer replayed from the LLM cache (cost_usd 0)
+        "list_cost_usd": "REAL",      # what the call cost (for a replay: when it was recorded)
+    },
     "signals": {
         "case_id": "TEXT",
         "lifecycle": "TEXT",
@@ -234,6 +238,23 @@ def connect(path=DEFAULT_DB):
     migrate(conn)
     conn.commit()
     return conn
+
+
+def set_run_scope(conn, doc_ids):
+    """Limit this connection's AI steps (filter, extract) to the given documents (--max-docs).
+    None clears the limit. Stored in a TEMP table, so it never touches the saved database."""
+    conn.execute("CREATE TEMP TABLE IF NOT EXISTS run_docs (doc_id INTEGER PRIMARY KEY)")
+    conn.execute("DELETE FROM temp.run_docs")
+    if doc_ids is None:
+        conn.execute("DROP TABLE temp.run_docs")
+        return
+    conn.executemany("INSERT OR IGNORE INTO temp.run_docs(doc_id) VALUES (?)", [(int(i),) for i in doc_ids])
+
+
+def scope_sql(conn, alias="d"):
+    """' AND d.id IN (...)' when set_run_scope is active on this connection, else ''."""
+    row = conn.execute("SELECT 1 FROM sqlite_temp_master WHERE type='table' AND name='run_docs'").fetchone()
+    return f" AND {alias}.id IN (SELECT doc_id FROM temp.run_docs)" if row else ""
 
 
 def now():

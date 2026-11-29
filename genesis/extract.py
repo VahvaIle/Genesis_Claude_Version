@@ -193,7 +193,7 @@ def run(conn, llm, catalogue, limit=None, workers=None):
     version = llm.prompt("extract").version
     service_ids = catmod.service_ids(catalogue)
     service_text = catmod.for_prompt(catalogue)
-    sql, params = SQL, ()
+    sql, params = SQL.replace(" ORDER BY ", dbmod.scope_sql(conn) + " ORDER BY ", 1), ()
     if limit is not None:
         sql += " LIMIT ?"
         params = (int(limit),)

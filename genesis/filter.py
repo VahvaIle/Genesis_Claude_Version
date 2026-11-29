@@ -167,7 +167,7 @@ def run(conn, llm, limit=None, workers=None):
         " p.case_id AS parent_case_id, p.body AS parent_body, p.rule_result AS parent_rule_result"
         " FROM document_chunks c JOIN raw_documents d ON d.id = c.document_id"
         " LEFT JOIN raw_documents p ON p.id = d.attachment_of"
-        " WHERE c.filtered_at IS NULL ORDER BY " + PRIORITY_ORDER
+        " WHERE c.filtered_at IS NULL" + dbmod.scope_sql(conn) + " ORDER BY " + PRIORITY_ORDER
     ).fetchall()
     pending = [0]
 
