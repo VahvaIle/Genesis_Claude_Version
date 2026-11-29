@@ -167,10 +167,17 @@ def run_pilot(a):
                                        "pass": None if t.get("rate") is None else t["rate"] >= TIMING_TARGET},
     }
 
+    # book the money as soon as the AI work is done, whatever happens next
+    spent = round(llm.budget.spent, 4)
+    run_report.append_ledger(ledger, ts, spent, f"pilot; cache hits {llm.cache_hits}")
+
     data = projects_json.build(conn, cat, today=today)
     projects_json.write(data, out)
     dash = dashboard_html.write(data, out)
-    digest.write(digest.build(conn, since="1900-01-01"), out)
+    try:
+        digest.write(digest.build(conn, since="1900-01-01"), out)
+    except Exception as e:  # the digest is a by-product; never lose a pilot over it
+        print(f"digest failed: {type(e).__name__}: {e}")
 
     checks = {
         "no window starts before first evidence": check_windows(conn),
@@ -184,7 +191,6 @@ def run_pilot(a):
     for name, k in kpis.items():
         checks[f"KPI: {name} {k['target']}"] = {"pass": bool(k["pass"]), "detail": f"{_pct(k['value'])} (n={k['n']})"}
 
-    spent = round(llm.budget.spent, 4)
     run_meta = {"run_id": ts, "today": today, "started": ts, "seconds": round(time.monotonic() - started, 1),
                 "steps": {**{k: v.get("seconds") for k, v in stats.items() if isinstance(v, dict) and "seconds" in v},
                           "judge": judge_s, "pipeline_total": pipeline_s},
@@ -203,7 +209,6 @@ def run_pilot(a):
     shutil.copy(paths["json"], runs_dir / "latest" / "report.json")
     shutil.copy(paths["markdown"], runs_dir / "latest" / "report.md")
     run_report.append_history(report, runs_dir / "history.csv")
-    run_report.append_ledger(ledger, ts, spent, f"pilot; cache hits {llm.cache_hits}")
     cache.close()
     conn.close()
 

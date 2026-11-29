@@ -50,8 +50,9 @@ PAD_TO = 5
 QUOTE_CHARS = 300
 SECTIONS = [("active", "Active pre-tender opportunities"),
             ("closed", "Already tendered / in implementation / completed / cancelled")]
-GROUPS = CLASSIFICATIONS + ["unassessed"]
-GROUP_LABELS = dict(CLASSIFICATION_LABELS, unassessed="Not yet assessed")
+# Only actionable projects are shown (owner's MVP prompt): Act now, then Monitor.
+GROUPS = ["act_now", "monitor", "unassessed"]
+GROUP_LABELS = {"act_now": "Act now", "monitor": "Monitor", "unassessed": "Not yet assessed"}
 OPP_COLUMNS = ["Service", "Milestone", "Date", "Window", "Classification", "Confidence", "Reasoning"]
 
 
@@ -109,6 +110,9 @@ def build(conn, since=None, min_score=0, limit=50):
             (min_score, *act, *seen, PAD_TO)).fetchall()
         rows += [_row(conn, p, "active", False) for p in extra]
     grouped = opportunities_available(conn)
+    if grouped:
+        # hidden projects (expired, too late, tendered, not a project ...) never reach sales
+        rows = [r for r in rows if r["group"] in ("act_now", "monitor")]
     if not grouped:
         for r in rows:
             r["group"] = None

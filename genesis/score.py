@@ -187,7 +187,7 @@ def project_opportunities(conn, project_id):
     try:
         rows = conn.execute(
             "SELECT * FROM opportunities WHERE project_id=? ORDER BY CASE classification"
-            " WHEN 'act_now' THEN 0 WHEN 'monitor' THEN 1 WHEN 'late' THEN 2 ELSE 3 END,"
+            " WHEN 'act_now_urgent' THEN 0 WHEN 'act_now' THEN 1 WHEN 'monitor' THEN 2 ELSE 3 END,"
             " COALESCE(window_start, '9999'), service_id, milestone", (project_id,)).fetchall()
     except sqlite3.OperationalError:
         return []

@@ -106,10 +106,10 @@ class DigestTest(unittest.TestCase):
         res = digest.build(self.conn)
         active = [r for r in res["rows"] if r["section"] == "active"]
         self.assertEqual([(r["project"][:5], r["group"]) for r in active],
-                         [("Muu h", "act_now"), ("Pasil", "monitor"), ("Malmi", "unassessed")])
+                         [("Muu h", "act_now"), ("Pasil", "monitor")])   # only actionable projects are shown
         md, h = res["markdown"], res["html"]
         self.assertLess(md.index("### Act now"), md.index("### Monitor"))
-        self.assertLess(md.index("### Monitor"), md.index("### Not yet assessed"))
+        self.assertNotIn("### Not yet assessed", md)
         self.assertNotIn("### Too late", md)                 # Pasila's best is monitor
         pasila = active[1]
         self.assertEqual([o["classification"] for o in pasila["opportunities"]], ["monitor", "too_late"])
