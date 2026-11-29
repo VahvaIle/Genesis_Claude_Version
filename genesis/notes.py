@@ -18,7 +18,9 @@ from .llm import BudgetExceeded, LLMError
 
 PROMPT = "sales_note_engaged"
 CLASS_LABELS = {"act_now": "Act now", "act_now_urgent": "Act now - urgent", "monitor": "Monitor"}
-ROLE_ORDER = ("presenter", "contact", "responsible_unit", "decision_body", "user_unit")
+ROLE_ORDER = ("contact", "responsible_unit", "presenter", "user_unit", "decision_body")
+# generic labels and elected members are not people to contact for a sale
+_NOT_A_CONTACT = re.compile(r"^(esittelijä|presenter|föredragande)$|valtuutettu|ledamot|councillor|kaupunginjohtaja$", re.I)
 
 _DATE_TOKEN = re.compile(r"\b(?:Q[1-4]\s*/?\s*)?(?:19|20)\d{2}(?:\s*-\s*(?:H[12]|Q[1-4]|0[1-9]|1[0-2]))?\b"
                          r"|\bH[12]\s*(?:19|20)\d{2}\b", re.I)
@@ -42,7 +44,8 @@ def _month(iso):
 def who_to_contact(stakeholders, org=None):
     """Best named contact: presenter / contact person, else the responsible unit, else the
     decision body, else the organisation."""
-    people = [s for s in stakeholders or [] if isinstance(s, dict) and s.get("name")]
+    people = [s for s in stakeholders or [] if isinstance(s, dict) and s.get("name")
+              and not _NOT_A_CONTACT.search(s["name"].strip())]
     for role in ROLE_ORDER:
         for s in people:
             if s.get("role") == role:
@@ -70,6 +73,9 @@ def next_step(best, project_class, urgent, stakeholders, org, service_name):
         tag = "now (urgent)" if urgent and best.get("classification") == "act_now_urgent" else "now"
         return (f"Contact {who} {tag} about {service_name}: the contact window closes "
                 f"{_month(best['window_end'])}, before the estimated tender {best.get('milestone_date_text') or _month(best.get('milestone_date'))}.")
+    if project_class == "monitor" and best.get("classification") in ("act_now", "act_now_urgent"):
+        return (f"Monitor: {service_name} is not a core service; its contact window with {who} is open until "
+                f"{_month(best['window_end'])} (estimated tender {best.get('milestone_date_text') or _month(best.get('milestone_date'))}).")
     if project_class == "monitor":
         return (f"Contact {who} from {_month(best['window_start'])} about {service_name} "
                 f"(estimated tender {best.get('milestone_date_text') or _month(best.get('milestone_date'))}).")

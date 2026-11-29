@@ -49,6 +49,7 @@ jobs:
           gh release download pilot-state --pattern llm_cache.sqlite.gz --dir data --clobber
           gunzip -c data/llm_cache.sqlite.gz > data/llm_cache.sqlite
           gh release download pilot-state --pattern pilot_last.json --dir runs --clobber
+          mkdir -p runs/latest && mv runs/pilot_last.json runs/latest/report.json
       - name: Run pilot
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}

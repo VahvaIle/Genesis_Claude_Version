@@ -84,17 +84,22 @@ def run(conn):
 
 def cap(catalogue):
     """engagement.run(cap=...) hook (see module docstring)."""
-    from .services import has_core
+    from .engagement import project_class
 
     def _cap(project, info, opps):
         rc = project["relevance_class"] or "project"
         if rc.startswith("not_a_project"):
             return {"class": "hidden", "urgent": False, "hidden_reason": rc, "best": None,
                     "cap_reason": rc}
-        if info["class"] == "act_now" and catalogue.get("project_types") and not has_core(project, catalogue):
-            monitors = [o for o in opps if o["classification"] == "monitor"]
-            best = min(monitors, key=lambda o: o.get("window_start") or "9999") if monitors else info["best"]
-            return dict(info, **{"class": "monitor", "urgent": False, "best": best,
-                                 "cap_reason": "no core service: capped at Monitor"})
+        if not catalogue.get("project_types") or info["class"] == "hidden":
+            return info
+        # The class comes from CORE services; non-core services alone are capped at Monitor.
+        core = [o for o in opps if (o.get("weight") or 0) >= 1.0]
+        core_info = project_class(core, project["lifecycle"])
+        if core_info["class"] != "hidden":
+            return core_info
+        if info["class"] == "act_now":
+            return dict(info, **{"class": "monitor", "urgent": False,
+                                 "cap_reason": "no open core service: capped at Monitor"})
         return info
     return _cap
