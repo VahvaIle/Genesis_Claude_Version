@@ -58,7 +58,7 @@ jobs:
           if [ "$ALLOW_PAID" = "true" ]; then PAID="--allow-paid"; fi
           python -m genesis.pilot --cache-db data/cache.sqlite --llm-cache data/llm_cache.sqlite \
             --sample runs/pilot_sample.json $PAID --max-cost-usd "$MAX_COST" --max-docs 200 \
-            --out output --runs-dir runs
+            --out output --runs-dir runs --today "${PILOT_TODAY:-2026-11-29}"
       - name: Upload pilot state
         if: always()
         run: |

@@ -125,6 +125,8 @@ def run_pilot(a):
         return 3
     cap = min(a.max_cost_usd, left) if a.allow_paid else 0.0
     today = a.today or dt.date.today().isoformat()
+    import os
+    os.environ["GENESIS_TODAY"] = today[:10]   # extraction prompt date: stable cache keys across days
 
     sample = pilot_sample.load_sample(a.sample)
     db_path = out / "pilot.sqlite"

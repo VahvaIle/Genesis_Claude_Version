@@ -60,7 +60,10 @@ _LABEL_RE = re.compile(r"(?:[\s,;:/]*\b(?:puh|p|tel|gsm|mob|sähköposti|s-posti
 
 
 def _today():
-    return dt.datetime.now(dt.timezone.utc).date()
+    """UTC today, or GENESIS_TODAY (YYYY-MM-DD) - pilots pin it so cached answers replay on later days."""
+    import os
+    pinned = os.getenv("GENESIS_TODAY", "").strip()
+    return dt.date.fromisoformat(pinned) if pinned else dt.datetime.now(dt.timezone.utc).date()
 
 
 def is_proposal_document(doc_type, published_at, today=None):

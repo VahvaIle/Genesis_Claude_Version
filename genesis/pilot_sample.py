@@ -62,8 +62,13 @@ def build_sample(conn, n_docs=200, seed=1):
     rng = random.Random(seed)
     sel = {}  # raw_documents.id -> (url, reason), insertion ordered
 
+    # Budget books and investment programmes are out of the MVP scope; their huge tables also
+    # overflow the extraction output (invalid JSON) and would eat the pilot's $1 cap.
+    finance = {r["id"] for r in conn.execute(
+        "SELECT id FROM raw_documents WHERE doc_type IN ('budget','investment_programme')")}
+
     def add(rid, url, reason):
-        if rid not in sel and len(sel) < n_docs:
+        if rid not in sel and rid not in finance and len(sel) < n_docs:
             sel[rid] = (url, reason)
 
     # 1. regression documents, their case siblings and attachments

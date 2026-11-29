@@ -112,10 +112,6 @@
    "reason": "recent_money_body"
   },
   {
-   "url": "https://ahjojulkaisu.hel.fi/86F552AC-E184-CC9C-B813-A1E856E00000.pdf",
-   "reason": "recent_money_body"
-  },
-  {
    "url": "https://ahjojulkaisu.hel.fi/0729C06E-1113-C31E-978C-A1E857100000.pdf",
    "reason": "recent_money_body"
   },
@@ -237,14 +233,6 @@
   },
   {
    "url": "https://paatokset.hel.fi/fi/asia/hel-2026-001295/2bfc1318-317f-cbf2-a88c-a1e476900004",
-   "reason": "recent_money_body"
-  },
-  {
-   "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf",
-   "reason": "recent_money_body"
-  },
-  {
-   "url": "https://ahjojulkaisu.hel.fi/7AD34123-F400-C741-9668-A18650E00000.pdf",
    "reason": "recent_money_body"
   },
   {
@@ -801,6 +789,18 @@
   },
   {
    "url": "https://paatokset.hel.fi/fi/asia/hel-2026-000038/36a1c71b-ffda-4397-8f7c-05410f518a79",
+   "reason": "recent_money_body"
+  },
+  {
+   "url": "https://paatokset.hel.fi/fi/asia/hel-2026-009154/39c355a4-d0c4-40a7-a96d-84a65661de53",
+   "reason": "recent_money_body"
+  },
+  {
+   "url": "https://paatokset.hel.fi/fi/asia/hel-2024-013371/67e14d7a-9596-c1f8-8fe9-a1f806500001",
+   "reason": "recent_money_body"
+  },
+  {
+   "url": "https://ahjojulkaisu.hel.fi/6625740F-5556-CCB5-9726-A1BEB0200000.pdf",
    "reason": "recent_money_body"
   }
  ],
