@@ -6,3 +6,10 @@ data/raw/
 data/*.sqlite-journal
 output/digest*
 data/local*
+data/*.sqlite
+data/*.gz
+data/*.sqlite-wal
+data/*.sqlite-shm
+.claude/
+output/*.sqlite
+output/.regression.log

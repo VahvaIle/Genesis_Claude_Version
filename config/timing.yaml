@@ -1,0 +1,86 @@
+# Contact-window timing (genesis/engagement.py). Owner-editable; values are starting
+# assumptions from Helsinki practice, to be tuned with sales feedback.
+#
+# For each service opportunity:
+#   est_procurement  date stated in the source (newest document wins), else the Genesis estimate
+#   first_evidence   date of the earliest document about the project (never after today)
+#   lead_time        service lead time (config/services.yaml) x size factor x complexity factor
+#   window_start  =  max(est_procurement - lead_time, first_evidence)
+#   window_end    =  est_procurement - min_prep_months
+#
+# Classes (today = run date):
+#   act_now          window_start <= today <= window_end
+#   act_now_urgent   window was clamped (est_procurement - first_evidence < lead_time) and today <= window_end
+#   monitor          today < window_start
+#   expired          today > window_end, even without any sign of a tender           (hidden)
+#   too_late         the milestone has a confirmed past date                          (hidden)
+#   tendered / in_implementation   from the project lifecycle                         (hidden)
+
+min_prep_months: 2          # contact stops being useful this many months before procurement
+
+dates:
+  # How a stated date without a day is placed (genesis/dates.py implements this):
+  year: "1 July"
+  half: "1 April / 1 October"
+  quarter: "15th of the middle month"
+  month: "15th"
+  range: "middle of the period"
+
+estimate:
+  # A Genesis estimate for an active project is never earlier than its latest dated
+  # evidence plus this many months (the project was demonstrably still before it then).
+  min_months_after_last_event: 3
+
+lead_time:
+  # lead = service typical x size factor x complexity, clamped to the service min/max, then to clamp.
+  size_bands:                # by estimated budget (EUR); first band whose limit exceeds the budget
+    - {below: 1000000, factor: 0.75}
+    - {below: 20000000, factor: 1.0}
+    - {below: 100000000, factor: 1.25}
+    - {below: null, factor: 1.5}
+  bodies_free: 2             # decision bodies included in the category complexity
+  bodies_step: 0.05          # + per extra decision body
+  bodies_cap: 0.2
+  long_case_months: 24       # a case running longer than this ...
+  long_case_add: 0.1         # ... adds this to the complexity
+  clamp: {min: 3, max: 24}
+
+confidence:
+  base:                      # by how the procurement date is known
+    confirmed: 0.85
+    source_estimate: 0.7
+    system_estimate_calibrated: 0.55
+    system_estimate_planned_anchor: 0.5
+    system_estimate_prior: 0.35
+    unanchored: 0.2
+  precision_factor:          # multiplies the base: vaguer dates are less certain
+    day: 1.0
+    month: 1.0
+    quarter: 0.95
+    half: 0.9
+    year: 0.85
+    range: 0.8
+  too_late_explicit: 0.9
+  too_late_lifecycle: 0.8
+  per_extra_signal: 0.03
+  max_signal_bonus: 0.09
+  recent_months: 6
+  recent_bonus: 0.05
+  stale_months: 18
+  stale_penalty: 0.2
+  postponed_penalty: 0.1
+  passed_estimate_penalty: 0.1
+
+classes:
+  shown: [act_now, act_now_urgent, monitor]
+  hidden: [expired, too_late, tendered, in_implementation]
+  labels:
+    act_now: "Act now"
+    act_now_urgent: "Act now - urgent"
+    monitor: "Monitor"
+    expired: "Expired"
+    too_late: "Too late"
+    tendered: "Tendered"
+    in_implementation: "In implementation"
+  # project class = best service class in this order (hidden classes: the first one found)
+  order: [act_now_urgent, act_now, monitor, expired, too_late, tendered, in_implementation]

@@ -1,0 +1,683 @@
+{
+ "run_meta": {
+  "run_id": "20261129T095212Z",
+  "today": "2026-11-29",
+  "started": "20261129T095212Z",
+  "seconds": 422.9,
+  "steps": {
+   "read": 0.8,
+   "filter": 1.0,
+   "extract": 196.6,
+   "merge": 155.6,
+   "score": 0.1,
+   "relevance": 0.1,
+   "engage": 0.2,
+   "sales_note": 38.2,
+   "judge": 29.4,
+   "pipeline_total": 392.6
+  },
+  "cost_usd": 0.2391,
+  "cap_usd": 5.0,
+  "cumulative_usd": 2.7112,
+  "cache_hits": 1443,
+  "cache_saved_usd": 1.2755,
+  "stopped_at_cap": null,
+  "fatal_error": null,
+  "documents": 200,
+  "copy": {
+   "documents": 200,
+   "skipped": 0,
+   "sources": 1,
+   "attachments_remapped": 87,
+   "not_found": 0
+  },
+  "judge": {
+   "population": 364,
+   "sample": 30,
+   "judged": 30,
+   "skipped": null
+  },
+  "false_positives": [
+   {
+    "signal_id": "sig_2026_11_29_0131",
+    "project_name": "New project areas and infill construction (Uudet projektialueet ja muu täydennysrakentaminen)",
+    "stage": "budgeted",
+    "url": "https://ahjojulkaisu.hel.fi/DDA27DED-95E7-CAF3-9E1B-A1E854600001.pdf",
+    "real_project": "no",
+    "reason": "Line is a generic budget for unspecified new areas, not a specific project suppliers could bid for.",
+    "stage_correct": null,
+    "lifecycle_correct": null,
+    "budget_correct": false,
+    "timeline_supported": false,
+    "basis_correct": false
+   },
+   {
+    "signal_id": "sig_2026_11_29_0040",
+    "project_name": "Increase of street lighting and litter bins in Northeast Helsinki (Koillis-Helsinki)",
+    "stage": "need_identified",
+    "url": "https://paatokset.hel.fi/fi/asia/hel-2026-015885/3f8a4371-3d67-4e4c-a708-e2ae35179dd9",
+    "real_project": "no",
+    "reason": "Only a youth initiative and committee response; no specific project or procurement is identified in the text.",
+    "stage_correct": true,
+    "lifecycle_correct": true,
+    "budget_correct": true,
+    "timeline_supported": true,
+    "basis_correct": true
+   },
+   {
+    "signal_id": "sig_2026_11_29_0380",
+    "project_name": "Amendment of Building Code Traffic Arrangements Section (Rakennusjärjestyksen liikennejärjestelyt)",
+    "stage": "planning",
+    "url": "https://ahjojulkaisu.hel.fi/A212D325-9A96-C234-B938-A08BA5900000.pdf",
+    "real_project": "no",
+    "reason": "This is a regulatory amendment, not a specific procurable project or service; no procurement or implementation is described.",
+    "stage_correct": null,
+    "lifecycle_correct": null,
+    "budget_correct": true,
+    "timeline_supported": true,
+    "basis_correct": true
+   },
+   {
+    "signal_id": "sig_2026_11_29_0364",
+    "project_name": "Update of Building Code (Rakennusjärjestyksen uusiminen)",
+    "stage": "planning",
+    "url": "https://ahjojulkaisu.hel.fi/59F10441-17CC-C7C3-837C-A0A94E200002.pdf",
+    "real_project": "no",
+    "reason": "This is a regulatory update, not a specific procurable project or service; no procurement or concrete project is described in the text.",
+    "stage_correct": null,
+    "lifecycle_correct": null,
+    "budget_correct": true,
+    "timeline_supported": true,
+    "basis_correct": true
+   },
+   {
+    "signal_id": "sig_2026_11_29_0340",
+    "project_name": "Building code update (Rakennusjärjestyksen uusiminen)",
+    "stage": "planning",
+    "url": "https://ahjojulkaisu.hel.fi/609E094A-E3E9-C477-9507-A0A94E000004.pdf",
+    "real_project": "no",
+    "reason": "Text describes regulatory requirements, not a specific future project or procurement opportunity.",
+    "stage_correct": null,
+    "lifecycle_correct": null,
+    "budget_correct": true,
+    "timeline_supported": true,
+    "basis_correct": true
+   },
+   {
+    "signal_id": "sig_2026_11_29_0347",
+    "project_name": "Street and Square Pavement Renewal",
+    "stage": "planning",
+    "url": "https://ahjojulkaisu.hel.fi/609E094A-E3E9-C477-9507-A0A94E000004.pdf",
+    "real_project": "no",
+    "reason": "Text describes general design/construction guidelines, not a specific future project or procurement.",
+    "stage_correct": null,
+    "lifecycle_correct": null,
+    "budget_correct": true,
+    "timeline_supported": true,
+    "basis_correct": true
+   }
+  ],
+  "pipeline_ok": true,
+  "summary": {
+   "active": 95,
+   "act_now": 41,
+   "urgent": 30,
+   "monitor": 54,
+   "by_type": {
+    "new_build": 25,
+    "renovation": 33,
+    "infrastructure": 27,
+    "other": 10
+   },
+   "confirmed_budget_eur": 1012262952.0
+  }
+ },
+ "funnel": {
+  "documents": 200,
+  "read": 200,
+  "chunks": 658,
+  "filtered_out_by_method": {
+   "rule": 0,
+   "keyword": 5,
+   "llm": 257,
+   "other": 0
+  },
+  "filtered_out": 262,
+  "signals": 383,
+  "projects": 107,
+  "shown": 95,
+  "hidden_by_reason": {
+   "expired": 6,
+   "not_a_project:policy": 3,
+   "not_a_project:initiative_only": 1,
+   "tendered": 1,
+   "not_a_project:curriculum": 1
+  }
+ },
+ "errors": {
+  "fetch": [],
+  "parse": [
+   {
+    "url": "https://ahjojulkaisu.hel.fi/83602AAD-FE36-CCD8-A40C-A1C02D500000.pdf",
+    "error": "missing file: [Errno 2] No such file or directory: 'data/raw/54/5439c9dbc7d08f15366735a19a306f5f83b69db8fe8ab9d228db1be4a94f8dfb.pdf'"
+   },
+   {
+    "url": "https://ahjojulkaisu.hel.fi/59298602-5133-C240-81DC-A1CE2F800005.pdf",
+    "error": "missing file: [Errno 2] No such file or directory: 'data/raw/da/da73735e847ebf8225611e39838354f997ad1262d8a779953769db12a23f5cd0.pdf'"
+   },
+   {
+    "url": "https://ahjojulkaisu.hel.fi/6BF3C4A4-49E4-C6D0-9535-A1CE2F100000.pdf",
+    "error": "missing file: [Errno 2] No such file or directory: 'data/raw/01/01ed13207dc2a538e1a899e845106535ed0615db2af32e26727ca31049734109.pdf'"
+   },
+   {
+    "url": "https://ahjojulkaisu.hel.fi/6625740F-5556-CCB5-9726-A1BEB0200000.pdf",
+    "error": "missing file: [Errno 2] No such file or directory: 'data/raw/da/dab8d22b1d3f0b07e5d9271c0e4ac90ee51afa34bb3877a49f834cd873f09b88.pdf'"
+   }
+  ],
+  "llm": [
+   {
+    "step": "extract",
+    "ref": "chunk:445",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/7CC7D6D1-CE9E-CD17-B526-A1E853100001.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:451",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/0729C06E-1113-C31E-978C-A1E857100000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:443",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/7CC7D6D1-CE9E-CD17-B526-A1E853100001.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:444",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/7CC7D6D1-CE9E-CD17-B526-A1E853100001.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:458",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/0729C06E-1113-C31E-978C-A1E857100000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:452",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/0729C06E-1113-C31E-978C-A1E857100000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:455",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/0729C06E-1113-C31E-978C-A1E857100000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:466",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/5D1B390B-AC61-C8CB-BCF6-A1E858000003.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:465",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/5D1B390B-AC61-C8CB-BCF6-A1E858000003.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:463",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/0729C06E-1113-C31E-978C-A1E857100000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:462",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/0729C06E-1113-C31E-978C-A1E857100000.pdf"
+   }
+  ],
+  "extract": [
+   {
+    "chunk": 443,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/7CC7D6D1-CE9E-CD17-B526-A1E853100001.pdf"
+   },
+   {
+    "chunk": 444,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/7CC7D6D1-CE9E-CD17-B526-A1E853100001.pdf"
+   },
+   {
+    "chunk": 445,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/7CC7D6D1-CE9E-CD17-B526-A1E853100001.pdf"
+   },
+   {
+    "chunk": 451,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/0729C06E-1113-C31E-978C-A1E857100000.pdf"
+   },
+   {
+    "chunk": 452,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/0729C06E-1113-C31E-978C-A1E857100000.pdf"
+   },
+   {
+    "chunk": 455,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/0729C06E-1113-C31E-978C-A1E857100000.pdf"
+   },
+   {
+    "chunk": 458,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/0729C06E-1113-C31E-978C-A1E857100000.pdf"
+   },
+   {
+    "chunk": 462,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/0729C06E-1113-C31E-978C-A1E857100000.pdf"
+   },
+   {
+    "chunk": 463,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/0729C06E-1113-C31E-978C-A1E857100000.pdf"
+   },
+   {
+    "chunk": 465,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/5D1B390B-AC61-C8CB-BCF6-A1E858000003.pdf"
+   },
+   {
+    "chunk": 466,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/5D1B390B-AC61-C8CB-BCF6-A1E858000003.pdf"
+   }
+  ],
+  "counts": {
+   "fetch": 0,
+   "parse": 4,
+   "llm": 11,
+   "extract": 11
+  }
+ },
+ "checks": {
+  "no window starts before first evidence": {
+   "pass": true,
+   "detail": "0 of 424 windows start before first evidence"
+  },
+  "no hidden class is shown": {
+   "pass": true,
+   "detail": "0 hidden items shown"
+  },
+  "dates agree across table, next step and sales note": {
+   "pass": true,
+   "detail": "0 disagreements in 95 projects"
+  },
+  "every shown service has a supplier profile and a source link": {
+   "pass": true,
+   "detail": "0 shown items without a supplier profile or source link"
+  },
+  "all regression tests pass": {
+   "pass": true,
+   "detail": "13 tests, 0 failures, 0 errors"
+  },
+  "dashboard generated from this pilot": {
+   "pass": true,
+   "detail": "output/dashboard.html"
+  },
+  "KPI: precision (shown projects' signals) >= 85%": {
+   "pass": false,
+   "detail": "80.0% (n=30)"
+  },
+  "KPI: timing supported by source >= 90%": {
+   "pass": false,
+   "detail": "83.3% (n=30)"
+  }
+ },
+ "kpis": {
+  "precision (shown projects' signals)": {
+   "value": 0.8,
+   "target": ">= 85%",
+   "n": 30,
+   "pass": false
+  },
+  "timing supported by source": {
+   "value": 0.8333,
+   "target": ">= 90%",
+   "n": 30,
+   "pass": false
+  }
+ },
+ "cost_by_step": {
+  "evaluate": {
+   "calls": 30,
+   "cached": 0,
+   "cost_usd": 0.13322799999999999,
+   "list_cost_usd": 0.13322799999999999
+  },
+  "extract": {
+   "calls": 396,
+   "cached": 384,
+   "cost_usd": 0.08277280000000001,
+   "list_cost_usd": 1.1629328
+  },
+  "filter": {
+   "calls": 653,
+   "cached": 653,
+   "cost_usd": 0.0,
+   "list_cost_usd": 0.134355
+  },
+  "merge": {
+   "calls": 483,
+   "cached": 339,
+   "cost_usd": 0.014811,
+   "list_cost_usd": 0.055287
+  },
+  "sales_note": {
+   "calls": 95,
+   "cached": 67,
+   "cost_usd": 0.0082908,
+   "list_cost_usd": 0.0288288
+  }
+ },
+ "diff": {
+  "added": [
+   "additional and temporary education facilities siilitie 16 länsi herttoniemi and orkotie 7 jakomäki",
+   "apollonkatu tram stop safety and capacity improvement apollonkadun raitiovaunupysäkki",
+   "bus driver rest and sanitary facilities network development helsinki joukkoliikenteen kuljettajien tauko ja saniteettitilojen turvaaminen helsingissä",
+   "development of housing services for swedish speaking persons with intellectual disabilities",
+   "empirenkuja renessanssinkuja and jugendinkuja pedestrian streets",
+   "eteläinen makasiinikatu street renewal",
+   "eteläranta street renewal",
+   "eteläsataman saarten asemakaava zoning and development of eteläsatama islands",
+   "eteläsatamanaukio new square",
+   "extension of building ban in helsinki city centre rakennuskiellon pidentäminen kantakaupungin alueilla",
+   "extension of restricted building prohibition in helsinki city center rajattu rakennuskielto nro 13048",
+   "forest themed playground mustikkamaa metsäinen leikkipuisto mustikkamaa",
+   "hakaniemenranta plot 11209 1 development",
+   "harakan pier repair harakan laiturin korjaus",
+   "heavy maintenance of m300 metro trains m300 metrojunien raskashuolto",
+   "helsinki ice hall roof basic renovation helsingin jäähalli vesikaton perusparannus",
+   "hietalahti market hall renovation hietalahden kauppahalli",
+   "improvement of pedestrian lighting in north helsinki pohjois helsinki",
+   "increase of litter bins and street lighting in northeast helsinki koillis helsinki",
+   "infrastructure works streets traffic areas and utility relocations in kivitorpan area",
+   "itäkeskus public transport terminal kaupunkiliikenne oy s share",
+   "kaivokatu first construction phase kaivokadun ensimmäinen rakentamisvaihe",
+   "katajanokka customs and warehouse building development katajanokan tulli ja pakkahuone",
+   "kontula health station relocation and building future use",
+   "kontula house library social and community services kontulatalo",
+   "kontulankuja infill residential construction and parking facility mellunkylän kontulankujan asemakaavan muutos nro 12981",
+   "kontulatalo new multi service city building in kontula",
+   "kruunusillat infrastructure project",
+   "kruunuvuorenranta streets project",
+   "laajasalo kruunuvuorenranta residential block laajasalon kruunuvuorenranta tontti 49333 1",
+   "laakavuori block house with expanded school and daycare facilities laakavuoren korttelitalo",
+   "lahdenväylä and ilmasillantie interchange implementation lahdenväylän ja ilmasillantien eritasoliittymän toteuttaminen",
+   "lauttasaari northeast area zoning plan amendment and building ban extension lauttasaaren koillisosan rakennuskiellon pidentäminen",
+   "lease renewal of school plot for hoitopedagoginen rudolf steiner school koulutontin uudelleen vuokraaminen hoitopedagogisen rudolf steiner koulun kannatusyhdistykselle",
+   "led street lighting upgrade and lighting improvement in maunula maunulan ulkovalaistusmuutos",
+   "lighting improvement near tempo arena tapulikaupunki sports center",
+   "maintenance responsibility transfer and expansion for mäkelänkatu extension and itäväylä",
+   "makasiinilaituri new quay area",
+   "makasiininpuisto park plan makasiininpuisto puistosuunnitelma",
+   "makasiininranta preliminary construction phase 1",
+   "malmi airport hangar conversion malmin lentoaseman hangaari",
+   "malmi district infrastructure works",
+   "malminkartano heart apollon school primary and pre primary education malminkartanon sydän apollon koulu ala aste es",
+   "mannerheimintie overhead wire and track power system upgrade",
+   "maunula primary school renovation and extension maunulan ala asteen koulu månsas lågstadieskola",
+   "maunula talo square safety and outdoor fitness equipment development maunula talon aukion turvallisuuden parantaminen",
+   "medialukio extension and pikku finlandia conversion to high school use helsingin medialukio medialukion lisätila ja pikku finlandian muutos lukiokäyttöön",
+   "mellunkylä district infrastructure works",
+   "mellunmäki centre zoning amendment mellunmäen keskuksen asemakaavan muutos",
+   "meri rastila district infrastructure works",
+   "mäkelänkatu extension boulevardisation and related structural asset management",
+   "new and extension building projects for culture and leisure sector kulttuuri ja vapaa aikatoimialan uudis ja lisärakennushankkeet",
+   "new and extension building projects for education and training sector kasvatus ja koulutustoimialan uudis ja lisärakennushankkeet",
+   "new daycare center harbonkatu 8 meri rastila päiväkoti harbonkatu 8",
+   "new library kruunuvuorenranta kruunuvuorenrannan kirjasto",
+   "new school and daycare buildings hermanni tontti 21689 1",
+   "new school building and outdoor sports area vattuniemi vattuniemen ala aste",
+   "new utility networks construction water supply district heating electricity and telecommunications",
+   "office building itämerenkatu 5 länsisatama toimitilarakennus itämerenkatu 5",
+   "olympiastadion square renovation olympiastadioninaukion perusparannus",
+   "outdoor lighting improvement in northern helsinki pohjois helsinki",
+   "pakkahuoneenlaituri new quay area",
+   "paloheinä outdoor lodge renovation paloheinän ulkoilumaja po perusparannus",
+   "pasila infrastructure pre construction",
+   "pasila library renovation pasilan kirjasto pasilan kirjaston perusparannus",
+   "port operations relocation from olympiaterminaali and eteläranta",
+   "port tunnel project satamatunnelihanke",
+   "re leasing of school plot to suomalaisen yhteiskoulun osakeyhtiö haaga plot 29076 13",
+   "relocation of port operations from olympiaterminaali and eteläranta",
+   "renovation of aurinkolahti primary school aurinkolahden peruskoulu aurinkokoulu pääkoulu",
+   "renovation of aurinkolahti primary school päiväkoti auringonpilk daycare",
+   "renovation of brändö primary and secondary school brändö lågstadieskola gymnasium",
+   "renovation of crusellin primary school ruoholahti crusellin peruskoulu ruoholahden a a lpk ja tvo",
+   "renovation of daghemmet lasse maja daycare",
+   "renovation of haaga primary school päiväkoti haagan eskarit",
+   "renovation of helsingin työväenopiston opistotalo facade and roof",
+   "renovation of käpylinna building käpylinnan kunnostaminen",
+   "renovation projects for culture and leisure sector kulttuuri ja vapaa aikatoimialan korjausrakennushankkeet",
+   "renovation projects for education and training sector kasvatus ja koulutustoimialan korjausrakennushankkeet",
+   "renovation projects for social and health care and rescue services sosiaali ja terveyshuollon sekä pelastustoimen korjausrakennushankkeet",
+   "replacement new building tuomarinkylän kartano tuomarinkylän kartano stara po korvaava uudisrakennus",
+   "residential and commercial building malmi kirkonkyläntie 10 and 12 malmin kirkonkyläntie 10 n ja 12 n asemakaavan muutos",
+   "residential development at siltakyläntie 11 ak block",
+   "residential infill construction at rakuunantie 17 munkkiniemi",
+   "ressun upper secondary school ib replacement spaces renovation and functional change ressun lukion ib korvaavat tilat",
+   "rikhardinkatu library renovation rikhardinkadun kirjasto rikhardinkadun kirjaston perusparannus",
+   "roihuvuori primary school extension roihuvuoren ala aste laajennus",
+   "sale of building at armas lindgrenin tie 2 helsinki",
+   "sale of residential apartment block plots nihti sörnäinen tontit 10672 3 and 10672 4",
+   "satamatunneli harbor tunnel",
+   "sophie mannerheim main school renovation and extension sophie mannerheimin pääkoulun perusparannus ja laajennus",
+   "street planning laivasillankatu and related streets kaartinkaupunki ullanlinna katusuunnitelmat laivasillankatu eteläranta eteläinen makasiinikatu eteläsatamanaukio pakkahuoneenlaituri makasiinilaituri empirenkuja renessanssinkuja jugendinkuja",
+   "suursuon virastotalo renovation suursuonlaita 1",
+   "suutarila siltamäki centre zoning amendment nro 13019",
+   "technical museum renovation tekniikan museo kuninkaankartanon perusparannus",
+   "tivolitie multipurpose building new build tivolitien monitoimitalo uudisrakennus",
+   "transfer of helsinki internal medicine outpatient clinic s general internal medicine and gastroenterological specialized care to hus group helsingin kaupungin sisätautien poliklinikan yleissisätautien ja gastroenterologisen erikoissairaanhoidon siirtäminen",
+   "trumpetin skatepark and sports fields renovation trumpetin skeittipaikka ja kentät",
+   "töölö sports hall renovation töölön kisahalli töölön kisahallin perusparannus",
+   "töölönlahdenpuisto park plan töölönlahdenpuisto puistosuunnitelma",
+   "urban construction and renovation guidelines update rakennusjärjestyksen uusiminen",
+   "utility network relocation in siltamäki center",
+   "water supply network construction in siltamäki center",
+   "western trams länsiratikat",
+   "zoning amendment and development munkkiniemi kivitorpan area and turunväylä office block asemakaavan muutos nro 12903",
+   "zoning amendment at kaupintie and kantelettarentie intersection pohjois haaga and kannelmäki asemakaavan muutos nro 13024",
+   "zoning amendment for siltakyläntie 9 and 11 suutarila asemakaavan muutos nro 13002"
+  ],
+  "removed": [],
+  "reclassified": []
+ },
+ "project_classes": {
+  "new daycare center harbonkatu 8 meri rastila päiväkoti harbonkatu 8": "act_now",
+  "apollonkatu tram stop safety and capacity improvement apollonkadun raitiovaunupysäkki": "hidden",
+  "urban construction and renovation guidelines update rakennusjärjestyksen uusiminen": "monitor",
+  "new school and daycare buildings hermanni tontti 21689 1": "monitor",
+  "kaivokatu first construction phase kaivokadun ensimmäinen rakentamisvaihe": "act_now",
+  "heavy maintenance of m300 metro trains m300 metrojunien raskashuolto": "act_now",
+  "development of housing services for swedish speaking persons with intellectual disabilities": "hidden",
+  "eteläsataman saarten asemakaava zoning and development of eteläsatama islands": "hidden",
+  "mellunmäki centre zoning amendment mellunmäen keskuksen asemakaavan muutos": "act_now",
+  "kontulankuja infill residential construction and parking facility mellunkylän kontulankujan asemakaavan muutos nro 12981": "monitor",
+  "laakavuori block house with expanded school and daycare facilities laakavuoren korttelitalo": "monitor",
+  "bus driver rest and sanitary facilities network development helsinki joukkoliikenteen kuljettajien tauko ja saniteettitilojen turvaaminen helsingissä": "monitor",
+  "transfer of helsinki internal medicine outpatient clinic s general internal medicine and gastroenterological specialized care to hus group helsingin kaupungin sisätautien poliklinikan yleissisätautien ja gastroenterologisen erikoissairaanhoidon siirtäminen": "monitor",
+  "renovation of käpylinna building käpylinnan kunnostaminen": "act_now",
+  "olympiastadion square renovation olympiastadioninaukion perusparannus": "monitor",
+  "additional and temporary education facilities siilitie 16 länsi herttoniemi and orkotie 7 jakomäki": "act_now",
+  "port operations relocation from olympiaterminaali and eteläranta": "monitor",
+  "port tunnel project satamatunnelihanke": "monitor",
+  "satamatunneli harbor tunnel": "monitor",
+  "relocation of port operations from olympiaterminaali and eteläranta": "monitor",
+  "zoning amendment at kaupintie and kantelettarentie intersection pohjois haaga and kannelmäki asemakaavan muutos nro 13024": "monitor",
+  "suutarila siltamäki centre zoning amendment nro 13019": "monitor",
+  "utility network relocation in siltamäki center": "monitor",
+  "water supply network construction in siltamäki center": "monitor",
+  "office building itämerenkatu 5 länsisatama toimitilarakennus itämerenkatu 5": "act_now",
+  "katajanokka customs and warehouse building development katajanokan tulli ja pakkahuone": "monitor",
+  "sale of residential apartment block plots nihti sörnäinen tontit 10672 3 and 10672 4": "monitor",
+  "sale of building at armas lindgrenin tie 2 helsinki": "monitor",
+  "residential and commercial building malmi kirkonkyläntie 10 and 12 malmin kirkonkyläntie 10 n ja 12 n asemakaavan muutos": "act_now",
+  "zoning amendment for siltakyläntie 9 and 11 suutarila asemakaavan muutos nro 13002": "monitor",
+  "sophie mannerheim main school renovation and extension sophie mannerheimin pääkoulun perusparannus ja laajennus": "monitor",
+  "lahdenväylä and ilmasillantie interchange implementation lahdenväylän ja ilmasillantien eritasoliittymän toteuttaminen": "act_now",
+  "hietalahti market hall renovation hietalahden kauppahalli": "monitor",
+  "residential development at siltakyläntie 11 ak block": "act_now",
+  "hakaniemenranta plot 11209 1 development": "monitor",
+  "zoning amendment and development munkkiniemi kivitorpan area and turunväylä office block asemakaavan muutos nro 12903": "act_now",
+  "infrastructure works streets traffic areas and utility relocations in kivitorpan area": "act_now",
+  "new utility networks construction water supply district heating electricity and telecommunications": "act_now",
+  "residential infill construction at rakuunantie 17 munkkiniemi": "monitor",
+  "töölönlahdenpuisto park plan töölönlahdenpuisto puistosuunnitelma": "act_now",
+  "makasiininpuisto park plan makasiininpuisto puistosuunnitelma": "monitor",
+  "street planning laivasillankatu and related streets kaartinkaupunki ullanlinna katusuunnitelmat laivasillankatu eteläranta eteläinen makasiinikatu eteläsatamanaukio pakkahuoneenlaituri makasiinilaituri empirenkuja renessanssinkuja jugendinkuja": "act_now",
+  "eteläranta street renewal": "act_now",
+  "eteläinen makasiinikatu street renewal": "act_now",
+  "eteläsatamanaukio new square": "act_now",
+  "pakkahuoneenlaituri new quay area": "act_now",
+  "makasiinilaituri new quay area": "act_now",
+  "empirenkuja renessanssinkuja and jugendinkuja pedestrian streets": "act_now",
+  "laajasalo kruunuvuorenranta residential block laajasalon kruunuvuorenranta tontti 49333 1": "act_now",
+  "re leasing of school plot to suomalaisen yhteiskoulun osakeyhtiö haaga plot 29076 13": "hidden",
+  "lease renewal of school plot for hoitopedagoginen rudolf steiner school koulutontin uudelleen vuokraaminen hoitopedagogisen rudolf steiner koulun kannatusyhdistykselle": "hidden",
+  "forest themed playground mustikkamaa metsäinen leikkipuisto mustikkamaa": "monitor",
+  "kontula health station relocation and building future use": "hidden",
+  "kontulatalo new multi service city building in kontula": "monitor",
+  "outdoor lighting improvement in northern helsinki pohjois helsinki": "act_now",
+  "improvement of pedestrian lighting in north helsinki pohjois helsinki": "act_now",
+  "lighting improvement near tempo arena tapulikaupunki sports center": "hidden",
+  "increase of litter bins and street lighting in northeast helsinki koillis helsinki": "monitor",
+  "led street lighting upgrade and lighting improvement in maunula maunulan ulkovalaistusmuutos": "act_now",
+  "maunula talo square safety and outdoor fitness equipment development maunula talon aukion turvallisuuden parantaminen": "monitor",
+  "extension of building ban in helsinki city centre rakennuskiellon pidentäminen kantakaupungin alueilla": "hidden",
+  "extension of restricted building prohibition in helsinki city center rajattu rakennuskielto nro 13048": "hidden",
+  "lauttasaari northeast area zoning plan amendment and building ban extension lauttasaaren koillisosan rakennuskiellon pidentäminen": "hidden",
+  "harakan pier repair harakan laiturin korjaus": "hidden",
+  "new library kruunuvuorenranta kruunuvuorenrannan kirjasto": "act_now",
+  "maintenance responsibility transfer and expansion for mäkelänkatu extension and itäväylä": "monitor",
+  "mäkelänkatu extension boulevardisation and related structural asset management": "monitor",
+  "makasiininranta preliminary construction phase 1": "act_now",
+  "kruunusillat infrastructure project": "act_now",
+  "pasila infrastructure pre construction": "act_now",
+  "malmi district infrastructure works": "act_now",
+  "mellunkylä district infrastructure works": "act_now",
+  "meri rastila district infrastructure works": "act_now",
+  "kruunuvuorenranta streets project": "act_now",
+  "new and extension building projects for education and training sector kasvatus ja koulutustoimialan uudis ja lisärakennushankkeet": "act_now",
+  "new and extension building projects for culture and leisure sector kulttuuri ja vapaa aikatoimialan uudis ja lisärakennushankkeet": "act_now",
+  "renovation projects for education and training sector kasvatus ja koulutustoimialan korjausrakennushankkeet": "monitor",
+  "renovation projects for culture and leisure sector kulttuuri ja vapaa aikatoimialan korjausrakennushankkeet": "act_now",
+  "renovation projects for social and health care and rescue services sosiaali ja terveyshuollon sekä pelastustoimen korjausrakennushankkeet": "act_now",
+  "roihuvuori primary school extension roihuvuoren ala aste laajennus": "monitor",
+  "tivolitie multipurpose building new build tivolitien monitoimitalo uudisrakennus": "monitor",
+  "replacement new building tuomarinkylän kartano tuomarinkylän kartano stara po korvaava uudisrakennus": "act_now",
+  "renovation of aurinkolahti primary school aurinkolahden peruskoulu aurinkokoulu pääkoulu": "monitor",
+  "renovation of aurinkolahti primary school päiväkoti auringonpilk daycare": "monitor",
+  "renovation of brändö primary and secondary school brändö lågstadieskola gymnasium": "monitor",
+  "renovation of crusellin primary school ruoholahti crusellin peruskoulu ruoholahden a a lpk ja tvo": "monitor",
+  "renovation of daghemmet lasse maja daycare": "monitor",
+  "renovation of haaga primary school päiväkoti haagan eskarit": "monitor",
+  "medialukio extension and pikku finlandia conversion to high school use helsingin medialukio medialukion lisätila ja pikku finlandian muutos lukiokäyttöön": "act_now",
+  "renovation of helsingin työväenopiston opistotalo facade and roof": "monitor",
+  "maunula primary school renovation and extension maunulan ala asteen koulu månsas lågstadieskola": "monitor",
+  "ressun upper secondary school ib replacement spaces renovation and functional change ressun lukion ib korvaavat tilat": "monitor",
+  "malmi airport hangar conversion malmin lentoaseman hangaari": "act_now",
+  "helsinki ice hall roof basic renovation helsingin jäähalli vesikaton perusparannus": "monitor",
+  "paloheinä outdoor lodge renovation paloheinän ulkoilumaja po perusparannus": "monitor",
+  "pasila library renovation pasilan kirjasto pasilan kirjaston perusparannus": "monitor",
+  "rikhardinkatu library renovation rikhardinkadun kirjasto rikhardinkadun kirjaston perusparannus": "monitor",
+  "töölö sports hall renovation töölön kisahalli töölön kisahallin perusparannus": "monitor",
+  "technical museum renovation tekniikan museo kuninkaankartanon perusparannus": "monitor",
+  "suursuon virastotalo renovation suursuonlaita 1": "monitor",
+  "malminkartano heart apollon school primary and pre primary education malminkartanon sydän apollon koulu ala aste es": "monitor",
+  "kontula house library social and community services kontulatalo": "monitor",
+  "western trams länsiratikat": "monitor",
+  "itäkeskus public transport terminal kaupunkiliikenne oy s share": "monitor",
+  "mannerheimintie overhead wire and track power system upgrade": "monitor",
+  "trumpetin skatepark and sports fields renovation trumpetin skeittipaikka ja kentät": "act_now",
+  "new school building and outdoor sports area vattuniemi vattuniemen ala aste": "hidden"
+ },
+ "examples": [
+  {
+   "name": "Kontulankuja infill residential construction and parking facility (Mellunkylän Kontulankujan asemakaavan muutos nro 12981)",
+   "class": "monitor",
+   "score": 70,
+   "window": {
+    "service": "main_contract",
+    "start": "2027-08-19",
+    "end": "2028-03-19",
+    "classification": "monitor"
+   },
+   "next_step": "Contact Anna Villeneuve, kaupunginsihteeri from 2027-08 about Main contract (estimated tender 2028-05).",
+   "budget_eur": 300000.0,
+   "url": "https://paatokset.hel.fi/fi/asia/hel-2024-009445/e820c56b-6bcd-c602-9ddd-a1e476d00004"
+  },
+  {
+   "name": "Heavy maintenance of M300 metro trains (M300-metrojunien raskashuolto)",
+   "class": "act_now",
+   "score": 68,
+   "window": {
+    "service": "main_contract",
+    "start": "2026-05-12",
+    "end": "2027-08-05",
+    "classification": "act_now"
+   },
+   "next_step": "Contact Timo Lindén now about Building services (HVAC, electrical, plumbing): the contact window closes 2027-08, before the estimated tender 2027-10.",
+   "budget_eur": 11533000.0,
+   "url": "https://paatokset.hel.fi/fi/asia/hel-2024-003560/249c9c97-1c77-40b0-a1c6-dc0c0103e385"
+  },
+  {
+   "name": "Mellunmäki Centre zoning amendment (Mellunmäen keskuksen asemakaavan muutos)",
+   "class": "act_now",
+   "score": 68,
+   "window": {
+    "service": "project_management",
+    "start": "2026-01-18",
+    "end": "2027-05-20",
+    "classification": "act_now"
+   },
+   "next_step": "Contact kaupunginsihteeri Anna Villeneuve now about Project and construction management: the contact window closes 2027-05, before the estimated tender 2027-07.",
+   "budget_eur": 25600000.0,
+   "url": "https://paatokset.hel.fi/fi/asia/hel-2019-001658/17bae8a5-33e1-c224-b82f-a1e476c00003"
+  },
+  {
+   "name": "Suutarila, Siltamäki Centre zoning amendment (nro 13019)",
+   "class": "monitor",
+   "score": 68,
+   "window": {
+    "service": "main_contract",
+    "start": "2027-12-01",
+    "end": "2028-09-30",
+    "classification": "monitor"
+   },
+   "next_step": "Contact Lassi Mustonen, Arkkitehti, asemakaavoitus from 2027-12 about Main contract (estimated tender 2028-11).",
+   "budget_eur": 1180000.0,
+   "url": "https://paatokset.hel.fi/fi/asia/hel-2023-000412/098b7d9e-9fee-45bd-bf65-246bd2e2cae0"
+  },
+  {
+   "name": "Sale of residential apartment block plots, Nihti, Sörnäinen (tontit 10672/3 and 10672/4)",
+   "class": "monitor",
+   "score": 68,
+   "window": {
+    "service": "furniture_fixtures",
+    "start": "2027-11-19",
+    "end": "2028-03-01",
+    "classification": "monitor"
+   },
+   "next_step": "Contact Kaupunkiympäristön toimiala, maaomaisuuden kehittäminen ja tontit -palvelu from 2027-11 about Furniture and fixtures (estimated tender 2028-05).",
+   "budget_eur": 10000000.0,
+   "url": "https://paatokset.hel.fi/fi/asia/hel-2026-018156/e48e481d-d6d0-4abc-9e97-9c7e434d0171"
+  }
+ ]
+}

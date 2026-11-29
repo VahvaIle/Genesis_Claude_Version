@@ -173,7 +173,7 @@ CREATE TABLE IF NOT EXISTS opportunities (
     lead_time_months REAL,                 -- 3..24
     window_start TEXT,                     -- ISO date
     window_end TEXT,                       -- ISO date
-    classification TEXT NOT NULL CHECK (classification IN ('act_now','monitor','late','too_late')),
+    classification TEXT NOT NULL,          -- act_now | act_now_urgent | monitor | expired | too_late | tendered | in_implementation
     confidence REAL,                       -- 0..1
     reasoning TEXT,                        -- plain-language explanation
     evidence TEXT,                         -- JSON [{"date","body","quote","url","kind"}]
@@ -194,6 +194,10 @@ MIGRATIONS = {
         "attachment_of": "INTEGER",   # raw_documents.id of the item page this attachment belongs to
         "rule_result": "TEXT",        # JSON from the deterministic pre-filter on titles (genesis/rules.py)
     },
+    "llm_calls": {
+        "cached": "INTEGER",          # 1 = answer replayed from the LLM cache (cost_usd 0)
+        "list_cost_usd": "REAL",      # what the call cost (for a replay: when it was recorded)
+    },
     "signals": {
         "case_id": "TEXT",
         "lifecycle": "TEXT",
@@ -209,11 +213,37 @@ MIGRATIONS = {
         "engagement": "TEXT",         # JSON {"level": "high|medium|low|none", "reason": "..."}
         "first_seen_date": "TEXT",    # earliest document date in the project's evidence
         "last_event_date": "TEXT",
+        "project_class": "TEXT",      # act_now | monitor | hidden (genesis/engagement.py)
+        "budget_flag": "TEXT",        # JSON {"reasons": [...], "note": ...} when the amount is not one project's budget
+        "relevance_class": "TEXT",    # procurement_relevant | early_signal | not_relevant (genesis/relevance.py)
+        "project_type": "TEXT",       # new_build | renovation | infrastructure | other
+    },
+    "opportunities": {
+        "precision": "TEXT",          # day | month | quarter | half | year | range of the tender date
+        "clamped": "INTEGER",         # 1 = window start moved to the first evidence (urgent)
+        "first_evidence": "TEXT",
     },
 }
 
 
+def _rebuild_opportunities(conn):
+    """Old databases have a CHECK limiting classification to act_now/monitor/late/too_late.
+    Rebuild the table without it, copying every row ('late' becomes 'expired')."""
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='opportunities'").fetchone()
+    if not row or "CHECK (classification IN" not in (row[0] or ""):
+        return
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(opportunities)")]
+    conn.execute("ALTER TABLE opportunities RENAME TO opportunities_old")
+    conn.executescript(SCHEMA[SCHEMA.index("CREATE TABLE IF NOT EXISTS opportunities"):])
+    keep = [c for c in cols if c in {r[1] for r in conn.execute("PRAGMA table_info(opportunities)")}]
+    sel = ", ".join("CASE classification WHEN 'late' THEN 'expired' ELSE classification END" if c == "classification"
+                    else c for c in keep)
+    conn.execute(f"INSERT INTO opportunities({', '.join(keep)}) SELECT {sel} FROM opportunities_old")
+    conn.execute("DROP TABLE opportunities_old")
+
+
 def migrate(conn):
+    _rebuild_opportunities(conn)
     for table, cols in MIGRATIONS.items():
         have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
         for col, decl in cols.items():
@@ -234,6 +264,23 @@ def connect(path=DEFAULT_DB):
     migrate(conn)
     conn.commit()
     return conn
+
+
+def set_run_scope(conn, doc_ids):
+    """Limit this connection's AI steps (filter, extract) to the given documents (--max-docs).
+    None clears the limit. Stored in a TEMP table, so it never touches the saved database."""
+    conn.execute("CREATE TEMP TABLE IF NOT EXISTS run_docs (doc_id INTEGER PRIMARY KEY)")
+    conn.execute("DELETE FROM temp.run_docs")
+    if doc_ids is None:
+        conn.execute("DROP TABLE temp.run_docs")
+        return
+    conn.executemany("INSERT OR IGNORE INTO temp.run_docs(doc_id) VALUES (?)", [(int(i),) for i in doc_ids])
+
+
+def scope_sql(conn, alias="d"):
+    """' AND d.id IN (...)' when set_run_scope is active on this connection, else ''."""
+    row = conn.execute("SELECT 1 FROM sqlite_temp_master WHERE type='table' AND name='run_docs'").fetchone()
+    return f" AND {alias}.id IN (SELECT doc_id FROM temp.run_docs)" if row else ""
 
 
 def now():

@@ -1,0 +1,127 @@
+{
+  "generated_at": "2026-11-29T08:00:00+02:00",
+  "run_date": "2026-11-29",
+  "documents_covered": 412,
+  "summary": {
+    "active": 4,
+    "act_now": 1,
+    "urgent": 1,
+    "monitor": 3,
+    "by_type": {"new_build": 1, "renovation": 1, "infrastructure": 1, "other": 1},
+    "confirmed_budget_eur": 24500000
+  },
+  "projects": [
+    {
+      "id": 101,
+      "score": 92,
+      "name": "Kalasatama Elementary School new build",
+      "main_source_url": "https://ahjo.hel.fi/asia/hel-2026-004512",
+      "org": "City of Helsinki",
+      "unit": "Education Division",
+      "stage": "procurement_coming",
+      "stage_label": "Procurement coming",
+      "project_type": "new_build",
+      "class": "act_now",
+      "urgent": true,
+      "core_services": ["project_management", "construction_management", "cost_estimation", "furniture_procurement", "commissioning"],
+      "services_label": ["Project management", "Construction management", "Cost estimation", "Furniture procurement", "Commissioning"],
+      "earliest_tender_date": "2027-01-15",
+      "earliest_tender_text": "January 2027",
+      "contact_window": {"start": "2026-12", "end": "2027-01"},
+      "budget": {"amount_eur": 24500000, "basis": "confirmed", "flagged": false, "flag_reason": null},
+      "description": "A new 600-pupil elementary school with a day-care wing. The Education Committee approved the programme in autumn 2026 and the project plan goes to the City Board in December.",
+      "services": [
+        {"service_id": "project_management", "service": "Project management", "core": true, "tender_date": "2027-01-15", "tender_date_text": "January 2027", "basis": "stated in source", "precision": "month", "window_start": "2026-12", "window_end": "2027-01", "class": "act_now", "action": "Contact now (window closes 2027-01)", "supplier_profile": "Project management consultancy with school references", "contacts": [{"role": "Project manager", "name": "Maria Virtanen"}, {"role": "Head of procurement", "name": "Jussi Korhonen"}], "confidence": 0.9, "reasoning": "Project plan states the PM tender is published in January 2027."},
+        {"service_id": "construction_management", "service": "Construction management", "core": true, "tender_date": "2027-03-01", "tender_date_text": null, "basis": "Genesis estimate", "precision": "month", "window_start": "2027-01", "window_end": "2027-03", "class": "act_now", "action": "Contact now (window closes 2027-03)", "supplier_profile": "Construction management firm, new-build schools", "contacts": [{"role": "Project manager", "name": "Maria Virtanen"}], "confidence": 0.7, "reasoning": "Usually tendered about two months after project management."},
+        {"service_id": "cost_estimation", "service": "Cost estimation", "core": true, "tender_date": "2027-01-15", "tender_date_text": "Q1 2027", "basis": "stated in source", "precision": "quarter", "window_start": "2026-12", "window_end": "2027-01", "class": "act_now", "action": "Contact now (window closes 2027-01)", "supplier_profile": "Quantity surveyor", "contacts": [], "confidence": 0.75, "reasoning": null},
+        {"service_id": "commissioning", "service": "Commissioning", "core": true, "tender_date": "2027-09-01", "tender_date_text": null, "basis": "Genesis estimate", "precision": "half", "window_start": "2027-06", "window_end": "2027-09", "class": "monitor", "action": "Contact from 2027-06", "supplier_profile": "Building services commissioning specialist", "contacts": [], "confidence": 0.5, "reasoning": "Commissioning is tendered during construction."},
+        {"service_id": "furniture_procurement", "service": "Furniture procurement", "core": true, "tender_date": "2028-02-01", "tender_date_text": null, "basis": "Genesis estimate", "precision": "month", "window_start": "2027-11", "window_end": "2028-02", "class": "monitor", "action": "Contact from 2027-11", "supplier_profile": "Furniture and fit-out supplier", "contacts": [{"role": "Procurement specialist", "name": "Liisa Heikkinen"}], "confidence": 0.55, "reasoning": "Furniture is tendered after the main contract is awarded."}
+      ],
+      "timeline": [
+        {"date": "2026-03-10", "body": "Education Committee", "label": "Need identified", "quote": "The Kalasatama school area has a shortage of 600 pupil places.", "url": "https://ahjo.hel.fi/asia/hel-2026-001100"},
+        {"date": "2026-10-20", "body": "City Board", "label": "Budget approved", "quote": "The total investment is EUR 24.5 million excluding VAT.", "url": "https://ahjo.hel.fi/asia/hel-2026-004512"},
+        {"date": "2026-11-12", "body": "Education Committee", "label": "Procurement announced", "quote": null, "url": null}
+      ],
+      "sources": ["https://ahjo.hel.fi/asia/hel-2026-004512", "https://ahjo.hel.fi/asia/hel-2026-001100"]
+    },
+    {
+      "id": 102,
+      "score": 64,
+      "name": "Roihuvuori Library renovation",
+      "main_source_url": "https://ahjo.hel.fi/asia/hel-2026-003301",
+      "org": "City of Helsinki",
+      "unit": "Culture and Leisure Division",
+      "stage": "planning",
+      "stage_label": "Planning",
+      "project_type": "renovation",
+      "class": "monitor",
+      "urgent": false,
+      "core_services": ["project_management"],
+      "services_label": ["Project management"],
+      "earliest_tender_date": "2027-09-01",
+      "earliest_tender_text": "autumn 2027",
+      "contact_window": {"start": "2027-06", "end": "2027-09"},
+      "budget": {"amount_eur": 4800000, "basis": "estimated", "flagged": false, "flag_reason": null},
+      "description": "Basic renovation of the library building, including building services and accessibility upgrades.",
+      "services": [
+        {"service_id": "project_management", "service": "Project management", "core": true, "tender_date": "2027-09-01", "tender_date_text": "autumn 2027", "basis": "stated in source", "precision": "quarter", "window_start": "2027-06", "window_end": "2027-09", "class": "monitor", "action": "Contact from 2027-06", "supplier_profile": "Project management consultancy", "contacts": [{"role": "Project manager", "name": "Antti Lehtinen"}], "confidence": 0.6, "reasoning": "Schedule given only as a season."}
+      ],
+      "timeline": [
+        {"date": "2026-09-02", "body": "Culture and Leisure Committee", "label": "Planning started", "quote": "A needs assessment will be completed during 2027.", "url": "https://ahjo.hel.fi/asia/hel-2026-003301"}
+      ],
+      "sources": ["https://ahjo.hel.fi/asia/hel-2026-003301"]
+    },
+    {
+      "id": 103,
+      "score": 41,
+      "name": "Pasila Park Street extension",
+      "main_source_url": null,
+      "org": "City of Helsinki",
+      "unit": "Urban Environment Division",
+      "stage": "need_identified",
+      "stage_label": "Need identified",
+      "project_type": "infrastructure",
+      "class": "monitor",
+      "urgent": false,
+      "core_services": ["project_management"],
+      "services_label": ["Project management"],
+      "earliest_tender_date": null,
+      "earliest_tender_text": null,
+      "contact_window": {"start": null, "end": null},
+      "budget": {"amount_eur": 90000000, "basis": "estimated", "flagged": true, "flag_reason": "Amount looks like a whole programme, not one project"},
+      "description": null,
+      "services": [
+        {"service_id": "project_management", "service": "Project management", "core": true, "tender_date": null, "tender_date_text": null, "basis": "Genesis estimate", "precision": null, "window_start": null, "window_end": null, "class": "monitor", "action": "Monitor", "supplier_profile": "Infrastructure project management consultancy", "contacts": [], "confidence": 0.3, "reasoning": null}
+      ],
+      "timeline": [
+        {"date": "2026-11-05", "body": "Urban Environment Committee", "label": "Mentioned in a statement", "quote": null, "url": null}
+      ],
+      "sources": ["https://ahjo.hel.fi/asia/hel-2026-005020"]
+    },
+    {
+      "id": 104,
+      "score": 28,
+      "name": "Student information system replacement",
+      "main_source_url": "https://ahjo.hel.fi/asia/hel-2026-002200",
+      "org": "City of Helsinki",
+      "unit": null,
+      "stage": "budgeted",
+      "stage_label": "Budgeted",
+      "project_type": "other",
+      "class": "monitor",
+      "urgent": false,
+      "core_services": [],
+      "services_label": [],
+      "earliest_tender_date": "2027-04-01",
+      "earliest_tender_text": "spring 2027",
+      "contact_window": {"start": "2027-02", "end": "2027-04"},
+      "budget": {"amount_eur": null, "basis": null, "flagged": false, "flag_reason": null},
+      "description": "Replacement of the education division student information system.",
+      "services": [
+        {"service_id": "it_consulting", "service": "IT consulting", "core": false, "tender_date": "2027-04-01", "tender_date_text": "spring 2027", "basis": "stated in source", "precision": "quarter", "window_start": "2027-02", "window_end": "2027-04", "class": "monitor", "action": "Contact from 2027-02", "supplier_profile": "IT consultancy", "contacts": [], "confidence": 0.5, "reasoning": null}
+      ],
+      "timeline": [],
+      "sources": ["https://ahjo.hel.fi/asia/hel-2026-002200"]
+    }
+  ]
+}

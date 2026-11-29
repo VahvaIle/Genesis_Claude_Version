@@ -1,3 +1,4 @@
+from tests import LEGACY_CATALOGUE
 import copy
 import datetime as dt
 import json
@@ -5,7 +6,7 @@ import unittest
 
 from genesis import catalogue, db, engagement
 
-CAT = catalogue.load()
+CAT = catalogue.load(LEGACY_CATALOGUE)
 TODAY = "2026-11-28"
 _n = [0]
 
@@ -78,10 +79,10 @@ class EngagementTest(unittest.TestCase):
         self.assertEqual(o["classification"], "monitor")
         self.assertEqual(o["milestone_basis"], "source_estimate")     # a planned future year is the source's plan, not a fact
         self.assertEqual(o["milestone_date_text"], "2029")
-        self.assertEqual(opps(self.conn, l)[("construction_management", "construction_procurement")]["classification"], "late")
+        self.assertEqual(opps(self.conn, l)[("construction_management", "construction_procurement")]["classification"], "expired")
         self.assertEqual(opps(self.conn, l)[("construction_management", "construction_procurement")]["milestone_basis"], "source_estimate")
         o = opps(self.conn, t)[("construction_management", "construction_procurement")]
-        self.assertEqual(o["classification"], "too_late")
+        self.assertEqual(o["classification"], "tendered")       # hidden: already tendered
         self.assertIn("https://example.test", o["evidence"])
         est = opps(self.conn, a)[("architecture", "design_procurement")]
         self.assertEqual(est["milestone_basis"], "system_estimate")
@@ -105,7 +106,8 @@ class EngagementTest(unittest.TestCase):
         self.assertLess(o[("construction_management", "construction_procurement")]["milestone_date"],
                         o[("IT_infrastructure", "it_procurement")]["milestone_date"])
         eng = json.loads(self.conn.execute("SELECT engagement FROM projects WHERE id=?", (pid,)).fetchone()[0])
-        self.assertEqual(eng["best"], "monitor")
+        self.assertEqual(eng["class"], "monitor")
+        self.assertEqual(eng["best"]["classification"], "monitor")
         self.assertEqual(eng["opportunities"], 3)
         self.assertTrue(eng["next_window_start"])
 
@@ -123,10 +125,10 @@ class EngagementTest(unittest.TestCase):
             {"date": "2026-09-01", "stage": "budgeted", "timeline": {"procurement": "2028-H1"},
              "basis": {"procurement": "stated"}}], services=("construction_management",), budget=8_000_000)
         seen = []
-        for today in ("2026-11-28", "2027-07-01", "2027-09-15", "2027-12-01"):
+        for today in ("2026-11-28", "2027-07-01", "2027-09-15", "2028-03-01"):
             self.run_engine(today=today)
             seen.append(opps(self.conn, pid)[("construction_management", "construction_procurement")]["classification"])
-        self.assertEqual(seen, ["monitor", "act_now", "act_now", "late"])
+        self.assertEqual(seen, ["monitor", "act_now", "act_now", "expired"])
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM opportunities").fetchone()[0], 1)  # upsert, no duplicates
 
     def test_stale_rows_deleted_and_dismissed_skipped(self):

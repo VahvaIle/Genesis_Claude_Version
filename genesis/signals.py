@@ -24,6 +24,9 @@ TIMELINE_KEYS = ["planning_start", "procurement", "completion"]
 # the others are kept (history, market intelligence) but separated in outputs.
 LIFECYCLES = ["pre_tender", "tendered", "in_implementation", "completed", "cancelled", "postponed"]
 ACTIVE_LIFECYCLES = {"pre_tender", "postponed"}
+PROJECT_TYPES = ["new_build", "renovation", "infrastructure", "other"]
+NOT_A_PROJECT = ["policy", "regulation", "curriculum", "company_finance", "initiative_only", "zoning_base_map",
+                 "land_sale"]
 TIMELINE_BASIS = ["stated", "estimated"]   # stated = explicit in the source; estimated = source gives an estimate/target
 STAKEHOLDER_ROLES = ["decision_body", "responsible_unit", "presenter", "contact", "user_unit",
                      "contractor", "partner", "other"]
@@ -50,8 +53,9 @@ _YEAR = r"(19|20)\d{2}"
 
 
 def parse_earliest_date(value):
-    """'2027' -> '2027-01-01'; '2027-2028' -> '2027-01-01'; '2028-08' -> '2028-08-01';
-    '2028-08-15' -> '2028-08-15'; 'Q3 2027' -> '2027-07-01'; anything else -> None."""
+    """FIRST day of a stated period, for sorting: '2027' -> '2027-01-01'; '2027-2028' ->
+    '2027-01-01'; '2028-08' -> '2028-08-01'; 'Q3 2027' -> '2027-07-01'; else None.
+    (Contact windows use genesis.dates.parse, where a year means 1 July.)"""
     if not isinstance(value, str):
         return None
     v = value.strip()
@@ -146,7 +150,18 @@ def validate_signal(raw, source_text, *, source_url, document_type, document_dat
     conf = min(max(conf, 0.0), 1.0)
 
     category = raw.get("category")
-    services = raw.get("services_needed") if isinstance(raw.get("services_needed"), list) else []
+    services, service_evidence = [], []
+    for s in raw.get("services_needed") if isinstance(raw.get("services_needed"), list) else []:
+        if isinstance(s, str):
+            services.append(s)
+        elif isinstance(s, dict) and isinstance(s.get("id"), str):
+            # a service is assigned only with a supporting quote that is verbatim in the source
+            q = s.get("quote")
+            if quote_in_source(q, source_text):
+                services.append(s["id"])
+                service_evidence.append({"id": s["id"], "quote": q.strip()})
+    ptype = raw.get("project_type") if raw.get("project_type") in PROJECT_TYPES else None
+    nap = raw.get("not_a_project") if raw.get("not_a_project") in NOT_A_PROJECT else None
 
     clean = {
         "signal_id": None,  # assigned on insert
@@ -165,6 +180,9 @@ def validate_signal(raw, source_text, *, source_url, document_type, document_dat
         "estimated_budget_eur": budget,
         "budget_confidence": budget_conf,
         "services_needed": [s for s in dict.fromkeys(services) if s in service_ids],
+        "service_evidence": [e for e in service_evidence if e["id"] in service_ids],
+        "project_type": ptype,
+        "not_a_project": nap,
         "evidence": evidence,
         "contact_hint": _str_or_none(raw.get("contact_hint")),
         "confidence": round(conf, 3),

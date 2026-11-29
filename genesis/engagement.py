@@ -1,31 +1,32 @@
 """Customer-engagement calculation: WHEN should the client talk to the buyer?
 
 Deterministic (no LLM), recomputed on every run because the class depends on today's date.
-Method, formulas and tuning: docs/ENGAGEMENT.md. Priors: config/cycles.json.
+Method: docs/ENGAGEMENT.md. Priors: config/cycles.json (milestone chains, Finnish keyword
+rules). Windows, lead times, confidence, classes: config/timing.yaml.
 
 Public API
 ----------
   load_cycles(path=None) -> dict                      read config/cycles.json
-  calibrate(conn, cycles=None, today=None) -> dict    cycles with every category chain resolved; a step's
-        typical/min/max months replaced by the empirical median when >= calibration.min_n comparable
-        projects give a sample; each step carries "n" and "source" ("prior" | "empirical")
+  calibrate(conn, cycles=None, today=None) -> dict    chains with empirical medians where n >= min_n
   reconstruct_timeline(conn, project_id, today=None, cycles=None) -> [event]
-        event = {date, date_basis (confirmed|source_estimate|system_estimate), milestone|None, status,
-                 kind (signal|portal|planned), body, description, quote, url, ...}
-  run(conn, catalogue, today=None, cycles=None) -> stats
-        writes `opportunities` (upsert on project, service, milestone; stale rows deleted) and
-        projects.engagement = {"best", "next_window_start", "opportunities"}
+  window(est, lead, first_evidence, min_prep) -> (start, end, clamped)
+  classify(today, start, end, clamped) -> act_now | act_now_urgent | monitor | expired
+  project_class(opportunities, lifecycle) -> {"class", "urgent", "hidden_reason", "best"}
+  run(conn, catalogue, today=None, cycles=None, timing=None) -> stats
+        writes `opportunities` (one row per project, service, milestone; stale rows deleted),
+        projects.project_class and projects.engagement JSON.
 
-Per project and per service (services_needed, else services whose categories include the project
-category) and per milestone of that service:
-  1. milestone date: planned date from the documents (confirmed / source_estimate), else
-     anchor + typical months along the category's milestone tree (system_estimate);
-  2. lead time (3-24 months) = service typical x budget factor x complexity factor, clamped;
-  3. window = [date - lead, date - min(3, lead/3) months];
-  4. class: too_late (that milestone's procurement started/concluded, lifecycle says passed, or
-     cancelled) | act_now (today in window) | monitor (window ahead) | late (window passed, nothing
-     started);
-  5. confidence 0..1, reasoning (2-4 sentences) and evidence (events with urls).
+Per service opportunity (timing.yaml has the formulas):
+  est_procurement = the date stated in the source for that milestone (newest document wins),
+                    else a Genesis estimate along the category's milestone chain;
+  first_evidence  = date of the earliest document about the project (never after today);
+  window_start    = max(est_procurement - lead_time, first_evidence)
+  window_end      = est_procurement - min_prep_months
+  class           = act_now | act_now_urgent (window clamped) | monitor | expired (window over,
+                    even with no sign of a tender) | too_late (milestone confirmed in the past) |
+                    tendered | in_implementation (from the lifecycle).
+Project class: act_now if any service is act_now / urgent, else monitor if any is monitor, else
+hidden (with the reason). Hidden projects keep their rows, so lead time and recall stay measurable.
 """
 import copy
 import datetime as dt
@@ -34,15 +35,19 @@ import re
 import statistics
 from pathlib import Path
 
-from . import catalogue as catalogue_mod
+from . import config as cfgmod
+from . import dates as dmod
 from . import db as dbmod
-from . import timeline as tl
 from .signals import ACTIVE_LIFECYCLES, CATEGORIES
 
 CYCLES_PATH = Path(__file__).resolve().parent.parent / "config" / "cycles.json"
 DAYS_PER_MONTH = 30.4375
 DONE = {"occurred", "decided", "started", "concluded"}
-BEST_ORDER = ["act_now", "late", "monitor", "too_late"]
+SHOWN = ("act_now_urgent", "act_now", "monitor")
+HIDDEN = ("expired", "too_late", "tendered", "in_implementation")
+CLASS_ORDER = SHOWN + HIDDEN
+LIFECYCLE_CLASS = {"tendered": "tendered", "in_implementation": "in_implementation",
+                   "completed": "in_implementation"}
 STATUS_WORDS = {"started": "started (tender published)", "concluded": "concluded",
                 "occurred": "taken place", "decided": "decided"}
 
@@ -129,10 +134,11 @@ def resolve(cycles):
 
 
 class Model:
-    """Resolved cycles + precompiled keyword rules + per-category tree info."""
+    """Resolved cycles + timing config + precompiled keyword rules + per-category tree info."""
 
-    def __init__(self, cycles):
+    def __init__(self, cycles, timing=None):
         self.cycles = resolve(cycles)
+        self.timing = timing or cfgmod.timing()
         self.rules = [(r.get("milestone"), r["status"],
                        [re.compile(p, re.I) for p in r.get("title", [])],
                        [re.compile(p, re.I) for p in r.get("text", [])])
@@ -241,7 +247,8 @@ def _sig_date(x):
 
 
 def build_events(model, p, sig_rows, docs_by_case, today):
-    """Chronological events of one project (see module docstring)."""
+    """Chronological events of one project: our signals, the portal's decision history and the
+    future dates the documents state (`planned`, with stated_on = the stating document's date)."""
     chain = model.chain(p["category"])
     events, seen_keys, seen_urls = [], set(), set()
 
@@ -314,46 +321,50 @@ def build_events(model, p, sig_rows, docs_by_case, today):
                            "case_id": r["case_id"], "signal_id": None}
     events += portal.values()
 
-    # stated future dates (expected_timeline), the latest signal that states each field wins
+    # Stated future dates (expected_timeline). Every signal that states a field gives one planned
+    # event; analyse() keeps, per milestone, the one from the NEWEST document (date precedence).
     for field, targets in model.cycles["timeline_fields"].items():
         if field.startswith("_"):
             continue
-        best = None
-        for x in sigs:
-            t = (x["sig"].get("expected_timeline") or {})
-            if t.get(field):
-                best = x
-        if best is None:
-            continue
-        s = best["sig"]
-        text = s["expected_timeline"][field].strip()
-        start, end = tl.period_bounds(text)
-        if not start:
-            continue
-        # A date that was already past when the document stated it ("planning started in
-        # 2019" in a 2026 decision) is history, not an upcoming milestone: using it as one
-        # would anchor every estimate years in the past.
-        stated_on = _sig_date(best)
-        if stated_on and (_date(end) or _date(start)) < stated_on:
-            continue
         cands = [model.at(chain, t) for t in targets]
         milestone = next((m for m in cands if model.has(chain, m)), None)
-        # A planned date is the source's plan, not a confirmed fact (e.g. a budget-programme
-        # year can still slip): planned dates are always "source_estimate", and only an
-        # explicitly decided deadline below is treated as confirmed.
-        basis = "source_estimate"
-        first = (s.get("evidence") or [{}])[0]
-        qtext = " ".join(e.get("quote_original") or "" for e in s.get("evidence") or [])
-        if basis == "source_estimate" and any(pt.search(qtext) for pt in model.deadline):
-            basis = "confirmed"
-        events.append({"date": start, "date_end": end, "date_text": text, "date_basis": basis,
-                       "milestone": milestone, "milestone_source": "timeline", "status": "planned",
-                       "kind": "planned", "body": best["row"]["doc_body"],
-                       "description": f"Stated {field.replace('_', ' ')}: {text}",
-                       "quote": first.get("quote_original"), "url": first.get("source_url") or best["row"]["doc_url"],
-                       "stage": None, "lifecycle": None, "case_id": best["row"]["cid"], "signal_id": best["row"]["signal_id"]})
+        for x in sigs:
+            s = x["sig"]
+            text = ((s.get("expected_timeline") or {}).get(field) or "").strip()
+            dv = dmod.parse(text)
+            if not dv:
+                continue
+            stated_on = _sig_date(x)
+            # A period that was already over when the document stated it ("planning started in
+            # 2019" in a 2026 decision) is history, not an upcoming milestone.
+            if stated_on and dv.end < stated_on:
+                continue
+            # The source says it has not happened yet on the day it wrote this: a period that
+            # contains the document date starts no earlier than that date.
+            rep = max(dv.date, stated_on) if stated_on and dv.start <= stated_on <= dv.end else dv.date
+            basis = "confirmed" if ((s.get("timeline_basis") or {}).get(field) == "stated"
+                                    and _deadline(model, s)) else "source_estimate"
+            first = (s.get("evidence") or [{}])[0]
+            stated = (s.get("timeline_basis") or {}).get(field) == "stated"
+            events.append({"date": rep.isoformat(), "date_end": dv.end.isoformat(), "date_start": dv.start.isoformat(),
+                           "date_text": text, "precision": dv.precision, "date_basis": basis, "stated": stated,
+                           "stated_on": stated_on.isoformat() if stated_on else None, "field": field,
+                           "milestone": milestone, "milestone_source": "timeline", "status": "planned",
+                           "kind": "planned", "body": x["row"]["doc_body"],
+                           "description": f"Stated {field.replace('_', ' ')}: {text}",
+                           "quote": first.get("quote_original"),
+                           "url": first.get("source_url") or x["row"]["doc_url"],
+                           "stage": None, "lifecycle": None, "case_id": x["row"]["cid"],
+                           "signal_id": x["row"]["signal_id"]})
     events.sort(key=lambda e: (e["date"], {"portal": 0, "signal": 1, "planned": 2}[e["kind"]]))
     return events
+
+
+def _deadline(model, sig):
+    """A stated date counts as CONFIRMED only when the quote shows a decided schedule
+    (cycles.json decided_deadline_patterns); otherwise it is the source's plan."""
+    qtext = " ".join(e.get("quote_original") or "" for e in sig.get("evidence") or [])
+    return any(pt.search(qtext) for pt in model.deadline)
 
 
 def reconstruct_timeline(conn, project_id, today=None, cycles=None):
@@ -425,6 +436,52 @@ def calibrate(conn, cycles=None, today=None):
     return _calibrate(model, per_project)[0]
 
 
+# ---------------------------------------------------------------- window and class (pure)
+
+def window(est, lead_months, first_evidence, min_prep_months):
+    """(window_start, window_end, clamped): start = max(est - lead, first_evidence),
+    end = est - min_prep. clamped = the lead-time start lay before the first evidence."""
+    raw_start = _plus(est, -lead_months)
+    start = max(raw_start, first_evidence) if first_evidence else raw_start
+    end = _plus(est, -min_prep_months)
+    return start, end, bool(first_evidence and raw_start < first_evidence)
+
+
+def classify(today, start, end, clamped):
+    if today > end:
+        return "expired"
+    if today < start:
+        return "monitor"
+    return "act_now_urgent" if clamped else "act_now"
+
+
+def project_class(opps, lifecycle=None):
+    """Project-level class from its service opportunities (see module docstring).
+    -> {"class": act_now | monitor | hidden, "urgent": bool, "hidden_reason": class | None,
+        "best": the opportunity dict the class comes from (or None)}"""
+    if lifecycle in LIFECYCLE_CLASS:
+        return {"class": "hidden", "urgent": False, "hidden_reason": LIFECYCLE_CLASS[lifecycle], "best": None}
+    present = [o for o in opps if o.get("classification") in CLASS_ORDER]
+
+    def first(classes):
+        cands = [o for o in present if o["classification"] in classes]
+        # earliest closing window first: the most time-critical action leads
+        cands.sort(key=lambda o: (o.get("window_end") or "9999", -(o.get("weight") or 0), o.get("service_id") or ""))
+        return cands[0] if cands else None
+
+    best = first(("act_now_urgent", "act_now"))
+    if best:
+        return {"class": "act_now", "urgent": any(o["classification"] == "act_now_urgent" for o in present),
+                "hidden_reason": None, "best": best}
+    best = first(("monitor",))
+    if best:
+        best = min((o for o in present if o["classification"] == "monitor"),
+                   key=lambda o: (o.get("window_start") or "9999", o.get("service_id") or ""))
+        return {"class": "monitor", "urgent": False, "hidden_reason": None, "best": best}
+    reason = next((c for c in HIDDEN if any(o["classification"] == c for o in present)), "no_opportunity")
+    return {"class": "hidden", "urgent": False, "hidden_reason": reason, "best": None}
+
+
 # ---------------------------------------------------------------- per-project analysis
 
 def _offset(chain, a, b):
@@ -432,9 +489,9 @@ def _offset(chain, a, b):
 
 
 def _lead(cfg, svc, chain, p, events, today):
-    """(lead_months, details). lead = typical x size x complexity, clamped to service min/max, then 3..24."""
+    """(lead_months, details). lead = typical x size x complexity, clamped to service min/max, then clamp."""
     lt = svc.get("lead_time_months") or {"min": 3, "typical": 9, "max": 18}
-    budget = p["estimated_budget_eur"]
+    budget = p["estimated_budget_eur"] if not _budget_flagged(p) else None
     size = 1.0
     if budget:
         size = next((b["factor"] for b in cfg["size_bands"] if b["below"] is None or budget < b["below"]), 1.0)
@@ -451,52 +508,68 @@ def _lead(cfg, svc, chain, p, events, today):
                             "bodies": bodies, "case_months": round(case_months, 1), "budget": budget, "raw": round(raw, 1)}
 
 
-def _estimate_date(model, chain, m, planned, last_done, p, today, last_event=None, active=True):
-    """Milestone date for m: dict(date, end, text, basis, anchor, off, kind, path).
+def _budget_flagged(p):
+    try:
+        return bool(p["budget_flag"])
+    except (IndexError, KeyError):
+        return False
 
-    Anchors: a planned date of the project (source's plan) or the latest confirmed
-    milestone. Among anchors that lie before m on the cycle, the most recent one wins
-    (newer evidence describes the project's current pace better). A system estimate of an
-    active project never falls before its latest dated evidence + min_months_after_last_event:
-    the project was demonstrably still before that milestone then."""
+
+def _anchor_candidates(model, chain, m, planned, done):
+    """Anchors for estimating milestone m, best first:
+    0 a rule-matched confirmed milestone at or before m (forward along the chain);
+    1 a stated (planned) date of a milestone before m;  2 a stated date of a later milestone
+    (backwards); 3 a stage-derived confirmed milestone before m; 4 one after m.
+    Within a rank the newest evidence wins (stated_on for plans, the event date otherwise)."""
+    out = []
+    for a, e in planned.items():
+        off = _offset(chain, a, m)
+        out.append((1 if off >= 0 else 2, e.get("stated_on") or e["date"], e["date"],
+                    {"e": e, "a": a, "kind": "planned_anchor", "off": off}))
+    for a, e in done.items():
+        off = _offset(chain, a, m)
+        strong = e.get("milestone_source") == "rule"
+        rank = (0 if off >= 0 else 2) if strong else (3 if off >= 0 else 4)
+        out.append((rank, e["date"], e["date"], {"e": e, "a": a, "kind": "confirmed_anchor", "off": off}))
+    out.sort(key=lambda c: (c[0], -_date(c[1]).toordinal(), -_date(c[2]).toordinal()))
+    return [c[3] for c in out]
+
+
+def _estimate_date(model, chain, m, planned, done, p, today, last_event=None, active=True):
+    """Milestone date for m: dict(date, end, text, basis, precision, anchor, off, kind, path, floored)."""
     if m in planned:
         e = planned[m]
         return {"date": _date(e["date"]), "end": _date(e.get("date_end")), "text": e["date_text"],
-                "basis": e["date_basis"], "anchor": e, "off": 0, "kind": "planned", "path": []}
-    cands = []
-    for a, e in planned.items():
-        off = _offset(chain, a, m)
-        cands.append((0 if off >= 0 else 2, abs(off), {"e": e, "a": a, "kind": "planned_anchor"}))
-    if last_done:
-        a, e = last_done
-        off = _offset(chain, a, m)
-        cands.append((1 if off >= 0 else 3, abs(off), {"e": e, "a": a, "kind": "confirmed_anchor"}))
-    gap = model.cycles["window"].get("min_months_after_last_event", 3)
-
-    def floor(d):
-        if active and last_event and d < _plus(last_event, gap):
-            return _plus(last_event, gap), True
-        return d, False
-
+                "basis": e["date_basis"], "precision": e.get("precision") or "day", "anchor": e, "off": 0,
+                "kind": "planned", "path": [], "floored": False}
+    gap = model.timing["estimate"]["min_months_after_last_event"]
+    cands = _anchor_candidates(model, chain, m, planned, done)
     if cands:
-        # before-m anchors first (rank 0/1 -> 0, rank 2/3 -> 1), then the newest anchor date
-        cands.sort(key=lambda c: (c[0] >= 2, -_date(c[2]["e"]["date"]).toordinal(), c[1]))
-        c = cands[0][2]
-        e, a = c["e"], c["a"]
-        off = _offset(chain, a, m)
-        base = _date(e["date"])
-        d, floored = floor(_plus(base, off))
+        c = cands[0]
+        e, a, off = c["e"], c["a"], c["off"]
+        d = _plus(_date(e["date"]), off)
+        floored = False
+        # Forward estimate of an active project: never before its latest evidence + gap (the
+        # project was demonstrably still before m then). A backward estimate from a stated
+        # later milestone is not floored: a past result means the window has expired.
+        if off >= 0 and active and last_event and d < _plus(last_event, gap):
+            d, floored = _plus(last_event, gap), True
         edges = model.path_edges(chain, a, m) or model.path_edges(chain, m, a)
-        return {"date": d, "end": None, "text": _ym(d), "basis": "system_estimate", "anchor": e, "anchor_m": a,
-                "off": off, "kind": c["kind"], "path": edges, "floored": floored}
+        return {"date": d, "end": None, "text": _ym(d), "basis": "system_estimate",
+                "precision": e.get("precision") or "month", "anchor": e, "anchor_m": a, "off": off,
+                "kind": c["kind"], "path": edges, "floored": floored}
     base = _date(p["first_seen_date"]) or _date(p["created_at"]) or today
-    d, floored = floor(_plus(base, chain["depth"].get(m, 0)))
-    return {"date": d, "end": None, "text": _ym(d), "basis": "system_estimate", "anchor": None, "anchor_m": "need_identified",
-            "off": chain["depth"].get(m, 0), "kind": "unanchored", "path": [], "floored": floored}
+    d = _plus(base, chain["depth"].get(m, 0))
+    floored = False
+    if active and last_event and d < _plus(last_event, gap):
+        d, floored = _plus(last_event, gap), True
+    return {"date": d, "end": None, "text": _ym(d), "basis": "system_estimate", "precision": "month",
+            "anchor": None, "anchor_m": "need_identified", "off": chain["depth"].get(m, 0), "kind": "unanchored",
+            "path": [], "floored": floored}
 
 
 def _confidence(cfg, est, cls, reason_kind, n_signals, last_event, lifecycle, today, model_chain):
-    if cls == "too_late":
+    if cls in ("too_late", "tendered", "in_implementation"):
         return cfg["too_late_explicit"] if reason_kind == "event" else cfg["too_late_lifecycle"]
     b = cfg["base"]
     if est["basis"] == "confirmed":
@@ -511,6 +584,7 @@ def _confidence(cfg, est, cls, reason_kind, n_signals, last_event, lifecycle, to
         c = b["system_estimate_calibrated"]
     else:
         c = b["system_estimate_prior"]
+    c *= cfg["precision_factor"].get(est.get("precision") or "day", 1.0)
     c += min(cfg["max_signal_bonus"], cfg["per_extra_signal"] * max(0, n_signals - 1))
     if last_event:
         age = _months_between(last_event, today)
@@ -538,14 +612,37 @@ def _money(x):
     return "unknown" if not x else (f"EUR {x / 1e6:.1f}M" if x >= 1e6 else f"EUR {x / 1e3:.0f}k")
 
 
-def analyse(model, p, events, services, today, catalogue_services):
+def first_evidence(p, events, today):
+    """Date of the earliest document about the project (signals, portal history), never after today."""
+    ds = [_date(e["date"]) for e in events if e["kind"] != "planned"]
+    ds.append(_date(p["first_seen_date"]))
+    ds = [d for d in ds if d]
+    return min(min(ds), today) if ds else today
+
+
+def service_milestones(model, chain, svc):
+    """[(milestone, offset_months)] the service sells into. Services with an `anchor`
+    (config/services.yaml) are dated relative to one cycle milestone; older catalogue entries
+    list `milestones` (offset 0)."""
+    if svc.get("anchor"):
+        a = model.at(chain, svc["anchor"])
+        if model.has(chain, a):
+            return [(a, float(svc.get("offset_months") or 0))]
+        return [(chain["default"], float(svc.get("offset_months") or 0))]
+    ms = [m for m in svc.get("milestones") or [] if model.has(chain, m)] or [chain["default"]]
+    return [(m, 0.0) for m in dict.fromkeys(ms)]
+
+
+def analyse(model, p, events, services, today, catalogue_services=None):
     """-> [opportunity dict] for one project."""
     chain = model.chain(p["category"])
-    cfg = model.cycles
+    timing = model.timing
     lifecycle = p["lifecycle"] or next((e["lifecycle"] for e in reversed(events) if e["lifecycle"]), None) or "pre_tender"
     past = [e for e in events if e["kind"] != "planned" and _date(e["date"]) <= today]
     past_sigs = [e for e in past if e["kind"] == "signal"]
     last_event = max((_date(e["date"]) for e in past), default=None)
+    fe = first_evidence(p, events, today)
+    min_prep = timing["min_prep_months"]
 
     # milestones certainly passed
     done, implied = {}, {}
@@ -555,47 +652,53 @@ def analyse(model, p, events, services, today, catalogue_services):
             if m not in done or e["date"] > done[m]["date"]:
                 done[m] = e
     for m, e in done.items():
-        if cfg["milestones"].get(m, {}).get("implies_earlier"):
+        if model.cycles["milestones"].get(m, {}).get("implies_earlier"):
             for a in model.ancestors(chain, m):
                 implied.setdefault(a, (m, e))
     life_passed = set()
-    lp = cfg["lifecycle_passed"].get(lifecycle)
+    lp = model.cycles["lifecycle_passed"].get(lifecycle)
     if lp:
         lm = model.at(chain, lp)
         life_passed = {lm, *model.ancestors(chain, lm)}
+    # Date precedence: per milestone the stated date from the NEWEST document wins.
     planned = {}
     for e in events:
         if e["kind"] == "planned" and e["milestone"]:
-            planned.setdefault(e["milestone"], e)
-    last_done = max(done.items(), key=lambda t: (t[1]["date"], chain["depth"].get(t[0], 0)), default=None)
+            cur = planned.get(e["milestone"])
+            if cur is None or (e.get("stated_on") or "") >= (cur.get("stated_on") or ""):
+                planned[e["milestone"]] = e
 
     out = []
     for svc in services:
-        ms = [m for m in svc.get("milestones") or [] if model.has(chain, m)] or [chain["default"]]
-        for m in dict.fromkeys(ms):
-            opp = {"service_id": svc["id"], "milestone": m}
-            lead, ld = _lead(cfg["lead_time"], svc, chain, p, events, today)
+        for m, offset in service_milestones(model, chain, svc):
+            opp = {"service_id": svc["id"], "milestone": m, "weight": svc.get("weight"),
+                   "window_start": None, "window_end": None, "clamped": False, "precision": None,
+                   "first_evidence": fe.isoformat()}
+            lead, ld = _lead(timing["lead_time"], svc, chain, p, events, today)
             opp["lead_time_months"] = lead
             label = _label(model, m)
             svc_name = svc.get("name", svc["id"])
-            used = []
-            reason = None
+            used, reason, kind = [], None, "estimate"
+            est = {"basis": None, "kind": "none", "date": None, "text": None, "path": [], "precision": None}
             if lifecycle == "cancelled":
-                cls, kind = "too_late", "lifecycle"
-                reason = "cancelled"
+                cls, kind, reason = "too_late", "lifecycle", "cancelled"
                 first = (f"The project is marked cancelled in its latest documents, so there is no procurement of "
                          f"{label} to engage in (reason: cancelled).")
-                est = {"basis": None, "kind": "none", "date": None, "text": None, "path": []}
+            elif m in life_passed and lifecycle in LIFECYCLE_CLASS:
+                cls, kind = LIFECYCLE_CLASS[lifecycle], "lifecycle"
+                reason = f"project lifecycle is {lifecycle}"
+                first = f"The project is already '{lifecycle.replace('_', ' ')}', so {label} has passed."
             elif m in done or m in implied:
                 if m in done:
                     e = done[m]
                     cls, kind, used = "too_late", "event", [e]
                     word = STATUS_WORDS.get(e["status"], e["status"])
-                    reason = "procurement started or concluded" if cfg["milestones"].get(m, {}).get("procurement") \
+                    reason = "procurement started or concluded" if model.cycles["milestones"].get(m, {}).get("procurement") \
                         else "milestone already happened"
                     first = (f"{label.capitalize()} is confirmed {word} on {e['date']}"
                              f"{' by ' + e['body'] if e['body'] else ''}, so it is too late to shape it.")
-                    est = {"basis": "confirmed", "kind": "event", "date": _date(e["date"]), "text": e["date"], "path": []}
+                    est = {"basis": "confirmed", "kind": "event", "date": _date(e["date"]), "text": e["date"],
+                           "path": [], "precision": "day"}
                 else:
                     later, e = implied[m]
                     cls, kind, used = "too_late", "event", [e]
@@ -603,60 +706,78 @@ def analyse(model, p, events, services, today, catalogue_services):
                     first = (f"A later step, {_label(model, later)}, is confirmed on {e['date']}"
                              f"{' by ' + e['body'] if e['body'] else ''}, which presupposes that {label} has already passed.")
                     est = {"basis": "confirmed", "kind": "event", "date": _date(e["date"]),
-                           "text": f"before {e['date']}", "path": []}
-            elif m in life_passed:
-                cls, kind = "too_late", "lifecycle"
-                reason = f"project lifecycle is {lifecycle}"
-                first = f"The project is already '{lifecycle.replace('_', ' ')}', so {label} has passed."
-                est = {"basis": None, "kind": "lifecycle", "date": None, "text": None, "path": []}
+                           "text": f"before {e['date']}", "path": [], "precision": "day"}
             else:
-                est = _estimate_date(model, chain, m, planned, last_done, p, today, last_event,
+                est = _estimate_date(model, chain, m, planned, done, p, today, last_event,
                                      lifecycle in ACTIVE_LIFECYCLES)
-                d = est["date"]
-                ws = _plus(d, -lead)
-                we = _plus(d, -min(cfg["window"]["end_offset_max_months"], lead * cfg["window"]["end_offset_fraction"]))
-                opp["window_start"], opp["window_end"] = ws.isoformat(), we.isoformat()
-                cls = "monitor" if today < ws else "act_now" if today <= we else "late"
-                kind = "estimate"
+                if offset:
+                    est = dict(est, date=_plus(est["date"], offset), text=_ym(_plus(est["date"], offset)),
+                               basis="system_estimate" if est["basis"] != "system_estimate" else est["basis"],
+                               offset=offset)
                 if est["anchor"]:
                     used.append(est["anchor"])
                 first = _date_sentence(model, est, label, chain)
-            if cls == "too_late":
-                opp["window_start"] = opp["window_end"] = None
-            has_date = bool(est.get("date")) and not str(est["text"]).startswith("before")
+                end = est.get("end") or est["date"]
+                # A date the source states as fact (not hedged) whose whole period is over: the
+                # milestone has a confirmed past date -> too late.
+                stated_fact = est["kind"] == "planned" and (est["basis"] == "confirmed" or est["anchor"].get("stated"))
+                if stated_fact and not offset and end < today:
+                    cls, kind = "too_late", "event"
+                    reason = "stated date has passed"
+                    first += f" That stated period ended on {end.isoformat()}, before today."
+                else:
+                    ws, we, clamped = window(est["date"], lead, fe, min_prep)
+                    opp.update(window_start=ws.isoformat(), window_end=we.isoformat(), clamped=clamped)
+                    cls = classify(today, ws, we, clamped)
+            has_date = bool(est.get("date")) and not str(est.get("text")).startswith("before")
             opp.update({"milestone_date": est["date"].isoformat() if has_date else None,
-                        "milestone_date_text": est["text"], "milestone_basis": est["basis"], "classification": cls})
-            opp["confidence"] = _confidence(cfg["confidence"], est, cls, kind, len(past_sigs), last_event,
+                        "milestone_date_text": est.get("text"), "milestone_basis": est.get("basis"),
+                        "classification": cls, "precision": est.get("precision"), "offset_months": offset})
+            opp["confidence"] = _confidence(timing["confidence"], est, cls, kind, len(past_sigs), last_event,
                                             lifecycle, today, chain)
-            second = ""
-            if cls != "too_late":
-                second = (f" Lead time for {svc_name} is {lead:g} months (service typical {ld['service_typical']:g}, "
-                          f"budget {_money(ld['budget'])} x{ld['size_factor']:g}, complexity x{ld['complexity']:g} "
-                          f"from category and {ld['bodies']} decision bodies), so engagement is recommended "
-                          f"{opp['window_start']} to {opp['window_end']}.")
-            third = {"act_now": f" Today ({today}) is inside that window: act now.",
-                     "monitor": f" The window opens in {max(1, round(_months_between(today, _date(opp.get('window_start'))))) if opp.get('window_start') else 0} months: monitor.",
-                     "late": " The optimal window has passed but no evidence shows the procurement has started: late opportunity.",
-                     "too_late": f" Classified too late ({reason})."}[cls]
-            tail = ""
-            if cls != "too_late":
-                tail = " Estimated dates are Genesis's own and should be treated as indicative." \
-                    if est["basis"] == "system_estimate" else ""
-                if last_event and _months_between(last_event, today) > cfg["confidence"]["stale_months"]:
-                    tail += f" The newest evidence is from {last_event}, so confidence is reduced."
-            opp["reasoning"] = (first + second + third + tail).strip()
+            opp["reasoning"] = _reasoning(first, cls, reason, opp, ld, lead, svc_name, today, est, last_event,
+                                          timing, fe)
             ev_list = [_ev(e) for e in used]
             for e in past_sigs[-3:]:
                 if not any(u["date"] == e["date"] and u["url"] == e["url"] for u in ev_list):
                     ev_list.append(_ev(e))
             opp["evidence"] = ev_list[:6]
-            opp["reason"] = reason if cls == "too_late" else None
+            opp["reason"] = reason if cls in HIDDEN and cls != "expired" else None
             out.append(opp)
     return out
 
 
+def _reasoning(first, cls, reason, opp, ld, lead, svc_name, today, est, last_event, timing, fe):
+    second = ""
+    if opp["window_start"]:
+        clamp = (f" The lead-time start lay before the first evidence ({fe.isoformat()}), so the window starts"
+                 f" there and time is short." if opp["clamped"] else "")
+        second = (f" Lead time for {svc_name} is {lead:g} months (service typical {ld['service_typical']:g}, "
+                  f"budget {_money(ld['budget'])} x{ld['size_factor']:g}, complexity x{ld['complexity']:g} "
+                  f"from category and {ld['bodies']} decision bodies) and contact stops being useful "
+                  f"{timing['min_prep_months']:g} months before procurement, so the contact window is "
+                  f"{opp['window_start']} to {opp['window_end']}.{clamp}")
+    third = {"act_now": f" Today ({today}) is inside that window: act now.",
+             "act_now_urgent": f" Today ({today}) is inside that window: act now - urgent, the window closes "
+                               f"{opp['window_end']}.",
+             "monitor": f" The window opens {opp['window_start']}: monitor until then.",
+             "expired": f" The window ended {opp['window_end']}: expired (hidden), even though no tender is known.",
+             "too_late": f" Classified too late ({reason}).",
+             "tendered": " The project is already tendered.",
+             "in_implementation": " The project is already being implemented."}[cls]
+    tail = ""
+    if cls in SHOWN:
+        tail = " Estimated dates are Genesis's own and should be treated as indicative." \
+            if est["basis"] == "system_estimate" else ""
+        if last_event and _months_between(last_event, today) > timing["confidence"]["stale_months"]:
+            tail += f" The newest evidence is from {last_event}, so confidence is reduced."
+    return (first + second + third + tail).strip()
+
+
 def _date_sentence(model, est, label, chain):
     s = _date_sentence_base(model, est, label, chain)
+    if est.get("offset"):
+        s += f" This service is procured {abs(est['offset']):g} months {'after' if est['offset'] > 0 else 'before'} that step."
     if est.get("floored"):
         s += (" The cycle alone would put it earlier, but the project was still active in more recent documents,"
               " so the estimate is moved to just after the latest evidence.")
@@ -668,27 +789,35 @@ def _date_sentence_base(model, est, label, chain):
         e = est["anchor"]
         src = f" ({e['body']})" if e.get("body") else ""
         how = "confirmed" if est["basis"] == "confirmed" else "an estimate by the source"
-        return f"{label.capitalize()} is stated for {est['text']}{src}; this is {how}, not a Genesis estimate."
+        prec = f", {est['precision']} precision" if est.get("precision") not in (None, "day") else ""
+        return f"{label.capitalize()} is stated for {e['date_text']}{src}; this is {how}{prec}, not a Genesis estimate."
     if est["kind"] == "unanchored":
-        return (f"{label.capitalize()} is estimated at about {est['text']} (estimate by Genesis) from the project's first "
+        return (f"{label.capitalize()} is estimated at about {_ym(est['date'])} (estimate by Genesis) from the project's first "
                 f"appearance plus the category's typical cycle; no dated decisions were found.")
     a = est["anchor"]
     am = _label(model, est["anchor_m"])
     cal = "calibrated from comparable projects" if est["path"] and all(
         chain["steps"][e]["source"] == "empirical" for e in est["path"] if e in chain["steps"]) \
         else "category prior"
+    base_d = _plus(est["date"], -(est.get("offset") or 0))
     if est["kind"] == "planned_anchor":
-        return (f"{label.capitalize()} is estimated at about {est['text']} (estimate by Genesis), derived from the "
+        return (f"{label.capitalize()} is estimated at about {_ym(base_d)} (estimate by Genesis), derived from the "
                 f"{'confirmed' if a['date_basis'] == 'confirmed' else 'source-estimated'} {am} date {a.get('date_text') or a['date']} "
                 f"shifted {est['off']:+.0f} months along the typical project cycle ({cal}).")
-    return (f"{label.capitalize()} is estimated at about {est['text']} (estimate by Genesis): the last confirmed step, {am}, "
+    return (f"{label.capitalize()} is estimated at about {_ym(base_d)} (estimate by Genesis): the last confirmed step, {am}, "
             f"was on {a['date']}{' (' + a['body'] + ')' if a.get('body') else ''}, plus {est['off']:.0f} typical months ({cal}).")
 
 
 # ---------------------------------------------------------------- run
 
 def _services_for(project, catalogue):
-    wanted = _json(project["services_needed"], [])
+    """Catalogue service dicts the project needs: services_needed (ids or {"id", ...}), else the
+    services whose categories include the project category."""
+    wanted = []
+    for s in _json(project["services_needed"], []):
+        sid = s.get("id") if isinstance(s, dict) else s
+        if sid:
+            wanted.append(sid)
     svcs = catalogue["services"]
     chosen = [s for s in svcs if s["id"] in wanted]
     if not chosen:
@@ -696,40 +825,72 @@ def _services_for(project, catalogue):
     return chosen
 
 
-def run(conn, catalogue, today=None, cycles=None):
+_UPSERT = (
+    "INSERT INTO opportunities(project_id, service_id, milestone, milestone_date, milestone_date_text,"
+    " milestone_basis, lead_time_months, window_start, window_end, classification, confidence,"
+    " reasoning, evidence, computed_at, precision, clamped, first_evidence) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+    " ON CONFLICT(project_id, service_id, milestone) DO UPDATE SET milestone_date=excluded.milestone_date,"
+    " milestone_date_text=excluded.milestone_date_text, milestone_basis=excluded.milestone_basis,"
+    " lead_time_months=excluded.lead_time_months, window_start=excluded.window_start,"
+    " window_end=excluded.window_end, classification=excluded.classification,"
+    " confidence=excluded.confidence, reasoning=excluded.reasoning, evidence=excluded.evidence,"
+    " computed_at=excluded.computed_at, precision=excluded.precision, clamped=excluded.clamped,"
+    " first_evidence=excluded.first_evidence")
+
+
+def run(conn, catalogue, today=None, cycles=None, timing=None, services_for=None, cap=None):
+    """Recompute every project's opportunities and class.
+
+    services_for(project, catalogue) -> [service dict] (default: _services_for);
+    cap(project, class_info, opps) -> class_info, a hook for business rules that may lower a
+    project's class (early signals and non-core projects never show as Act now)."""
     today = _date(today) or dt.date.today()
-    model = Model(cycles or load_cycles())
+    model = Model(cycles or load_cycles(), timing)
     projects, sigs, docs = _load(conn)
     events = {p["id"]: build_events(model, p, sigs.get(p["id"], []), docs, today) for p in projects}
     cal, changed = _calibrate(model, [(p["category"], _dated_milestones(model, model.chain(p["category"]),
                                                                        events[p["id"]], today)) for p in projects])
-    model = Model(cal)
-    stats = {"projects": len(projects), "opportunities": 0, "act_now": 0, "monitor": 0, "late": 0, "too_late": 0,
-             "calibrated_steps": changed, "deleted": 0}
+    model = Model(cal, model.timing)
+    stats = {"projects": 0, "opportunities": 0, "calibrated_steps": changed, "deleted": 0,
+             **{c: 0 for c in CLASS_ORDER}, "project_act_now": 0, "project_monitor": 0, "project_hidden": 0}
     ts, keep = dbmod.now(), set()
     for p in projects:
-        opps = analyse(model, p, events[p["id"]], _services_for(p, catalogue), today, catalogue["services"])
+        stats["projects"] += 1
+        if services_for is None:
+            from .services import services_for as default_services
+            svc_list = default_services(p, catalogue)
+        else:
+            svc_list = services_for(p, catalogue)
+        opps = analyse(model, p, events[p["id"]], svc_list, today)
         for o in opps:
             keep.add((p["id"], o["service_id"], o["milestone"]))
             stats[o["classification"]] += 1
-            conn.execute(
-                "INSERT INTO opportunities(project_id, service_id, milestone, milestone_date, milestone_date_text,"
-                " milestone_basis, lead_time_months, window_start, window_end, classification, confidence,"
-                " reasoning, evidence, computed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
-                " ON CONFLICT(project_id, service_id, milestone) DO UPDATE SET milestone_date=excluded.milestone_date,"
-                " milestone_date_text=excluded.milestone_date_text, milestone_basis=excluded.milestone_basis,"
-                " lead_time_months=excluded.lead_time_months, window_start=excluded.window_start,"
-                " window_end=excluded.window_end, classification=excluded.classification,"
-                " confidence=excluded.confidence, reasoning=excluded.reasoning, evidence=excluded.evidence,"
-                " computed_at=excluded.computed_at",
-                (p["id"], o["service_id"], o["milestone"], o["milestone_date"], o["milestone_date_text"],
-                 o["milestone_basis"], o["lead_time_months"], o["window_start"], o["window_end"], o["classification"],
-                 o["confidence"], o["reasoning"], json.dumps(o["evidence"], ensure_ascii=False), ts))
-        classes = [o["classification"] for o in opps]
-        best = next((c for c in BEST_ORDER if c in classes), None)
-        nxt = min((o["window_start"] for o in opps if o["classification"] == "monitor" and o["window_start"]), default=None)
-        conn.execute("UPDATE projects SET engagement=? WHERE id=?",
-                     (json.dumps({"best": best, "next_window_start": nxt, "opportunities": len(opps)}), p["id"]))
+            conn.execute(_UPSERT, (
+                p["id"], o["service_id"], o["milestone"], o["milestone_date"], o["milestone_date_text"],
+                o["milestone_basis"], o["lead_time_months"], o["window_start"], o["window_end"],
+                o["classification"], o["confidence"], o["reasoning"],
+                json.dumps(o["evidence"], ensure_ascii=False), ts, o["precision"], int(o["clamped"]),
+                o["first_evidence"]))
+        info = project_class(opps, p["lifecycle"])
+        if cap:
+            info = cap(p, info, opps)
+        best = info["best"]
+        nxt = min((o["window_start"] for o in opps if o["classification"] == "monitor" and o["window_start"]),
+                  default=None)
+        eng = {"class": info["class"], "urgent": info["urgent"], "hidden_reason": info["hidden_reason"],
+               "best": ({k: best.get(k) for k in ("service_id", "milestone", "milestone_date", "milestone_date_text",
+                                                   "milestone_basis", "window_start", "window_end", "classification",
+                                                   "precision", "confidence")} if best else None),
+               "next_window_start": nxt, "opportunities": len(opps),
+               "classes": {c: sum(o["classification"] == c for o in opps) for c in CLASS_ORDER
+                           if any(o["classification"] == c for o in opps)},
+               "first_evidence": first_evidence(p, events[p["id"]], today).isoformat(),
+               "computed_for": today.isoformat()}
+        if info.get("cap_reason"):
+            eng["cap_reason"] = info["cap_reason"]
+        conn.execute("UPDATE projects SET engagement=?, project_class=? WHERE id=?",
+                     (json.dumps(eng, ensure_ascii=False), info["class"], p["id"]))
+        stats["project_" + info["class"]] += 1
         stats["opportunities"] += len(opps)
     for r in conn.execute("SELECT id, project_id, service_id, milestone FROM opportunities").fetchall():
         if (r["project_id"], r["service_id"], r["milestone"]) not in keep:

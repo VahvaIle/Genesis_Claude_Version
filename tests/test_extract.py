@@ -1,3 +1,4 @@
+from tests import LEGACY_CATALOGUE
 import datetime as dt
 import json
 import unittest
@@ -157,7 +158,7 @@ class ExtractTest(unittest.TestCase):
     def test_real_catalogue_renders(self):
         add_chunk(self.conn)
         llm = FakeLLM(self.conn, lambda n, v: {"signals": []})
-        stats = extract.run(self.conn, llm, catalogue.load())
+        stats = extract.run(self.conn, llm, catalogue.load(LEGACY_CATALOGUE))
         self.assertEqual((stats["chunks"], stats["signals_stored"]), (1, 0))
 
 

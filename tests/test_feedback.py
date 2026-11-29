@@ -1,3 +1,4 @@
+from tests import LEGACY_CATALOGUE
 import json
 import unittest
 
@@ -13,7 +14,7 @@ class FeedbackTest(unittest.TestCase):
         school_signals(self.conn)
         merge.run(self.conn, FakeLLM(self.conn, yes))
         score.run(self.conn, FakeLLM(self.conn, lambda n, v: {"sales_note": "N.", "suggested_action": "A"}),
-                  catalogue.load(), today="2026-11-28")
+                  catalogue.load(LEGACY_CATALOGUE), today="2026-11-28")
         self.pid = self.conn.execute("SELECT id FROM projects").fetchone()[0]
 
     def test_add_feedback_validation(self):
@@ -77,7 +78,7 @@ class ProjectViewTest(unittest.TestCase):
                                   "url": "https://x/kh"}])
         merge.run(self.conn, FakeLLM(self.conn, lambda n, v: {"same_project": "Pasila" in json.dumps(v["project_b"])}))
         score.run(self.conn, FakeLLM(self.conn, lambda n, v: {"sales_note": "N.", "suggested_action": "A"}),
-                  catalogue.load(), today="2026-11-28")
+                  catalogue.load(LEGACY_CATALOGUE), today="2026-11-28")
 
     def test_active_split_and_detail(self):
         active = feedback.list_projects(self.conn, active=True)
@@ -98,7 +99,7 @@ class ProjectViewTest(unittest.TestCase):
                          ("act_now", "Act now", "2026-12 - 2027-03"))
         o = v["opportunities"][0]
         self.assertEqual((o["service"], o["milestone_label"], o["date_text"], o["confidence_text"]),
-                         ("Architecture and design", "Design procurement", "2027-H1 (est. by source)", "0.80"))
+                         ("architecture", "Design procurement", "2027-H1 (est. by source)", "0.80"))  # name from config/services.yaml; legacy id falls back to itself
         self.assertEqual(feedback.list_projects(self.conn, lifecycles=["tendered"])[0]["name"], "Kontulan uimahalli")
         self.assertIn("tendered", feedback.filter_options(self.conn)["lifecycles"])
         d = feedback.get_project(self.conn, closed[0]["id"])
@@ -130,7 +131,7 @@ class ProjectViewTest(unittest.TestCase):
             school_signals(conn)
             merge.run(conn, FakeLLM(conn, yes))
             score.run(conn, FakeLLM(conn, lambda n, v: {"sales_note": "N.", "suggested_action": "A"}),
-                      catalogue.load(), today="2026-11-28")
+                      catalogue.load(LEGACY_CATALOGUE), today="2026-11-28")
             conn.close()
             with mock.patch.dict(sys.modules, {"streamlit": st}), mock.patch.dict(os.environ, {"GENESIS_DB": path}):
                 sys.modules.pop("dashboard", None)

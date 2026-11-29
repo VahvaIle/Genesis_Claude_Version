@@ -1,0 +1,535 @@
+{
+ "run_meta": {
+  "run_id": "20261129T091222Z",
+  "today": "2026-11-29",
+  "started": "20261129T091222Z",
+  "seconds": 975.7,
+  "steps": {
+   "read": 1.6,
+   "filter": 133.0,
+   "relevance": 0.0,
+   "engage": 0.0,
+   "sales_note": 0.0,
+   "judge": 0.0,
+   "pipeline_total": 975.2
+  },
+  "cost_usd": 0.9721,
+  "cap_usd": 1.0,
+  "cumulative_usd": 0.9721,
+  "cache_hits": 0,
+  "cache_saved_usd": 0.0,
+  "stopped_at_cap": "cost cap $1.00 reached (spent $0.9410); stopping AI calls",
+  "fatal_error": null,
+  "documents": 200,
+  "copy": {
+   "documents": 200,
+   "skipped": 0,
+   "sources": 1,
+   "attachments_remapped": 89,
+   "not_found": 0
+  },
+  "judge": {
+   "population": 0,
+   "sample": 0,
+   "judged": 0,
+   "skipped": "no judge"
+  },
+  "false_positives": [],
+  "pipeline_ok": true,
+  "summary": {
+   "active": 0,
+   "act_now": 0,
+   "urgent": 0,
+   "monitor": 0,
+   "by_type": {
+    "new_build": 0,
+    "renovation": 0,
+    "infrastructure": 0,
+    "other": 0
+   },
+   "confirmed_budget_eur": 0.0
+  }
+ },
+ "funnel": {
+  "documents": 200,
+  "read": 200,
+  "chunks": 1001,
+  "filtered_out_by_method": {
+   "rule": 0,
+   "keyword": 5,
+   "llm": 486,
+   "other": 0
+  },
+  "filtered_out": 491,
+  "signals": 307,
+  "projects": 0,
+  "shown": 0,
+  "hidden_by_reason": {}
+ },
+ "errors": {
+  "fetch": [],
+  "parse": [
+   {
+    "url": "https://ahjojulkaisu.hel.fi/83602AAD-FE36-CCD8-A40C-A1C02D500000.pdf",
+    "error": "missing file: [Errno 2] No such file or directory: 'data/raw/54/5439c9dbc7d08f15366735a19a306f5f83b69db8fe8ab9d228db1be4a94f8dfb.pdf'"
+   },
+   {
+    "url": "https://ahjojulkaisu.hel.fi/59298602-5133-C240-81DC-A1CE2F800005.pdf",
+    "error": "missing file: [Errno 2] No such file or directory: 'data/raw/da/da73735e847ebf8225611e39838354f997ad1262d8a779953769db12a23f5cd0.pdf'"
+   },
+   {
+    "url": "https://ahjojulkaisu.hel.fi/6BF3C4A4-49E4-C6D0-9535-A1CE2F100000.pdf",
+    "error": "missing file: [Errno 2] No such file or directory: 'data/raw/01/01ed13207dc2a538e1a899e845106535ed0615db2af32e26727ca31049734109.pdf'"
+   }
+  ],
+  "llm": [
+   {
+    "step": "extract",
+    "ref": "chunk:779",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/86F552AC-E184-CC9C-B813-A1E856E00000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:788",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/86F552AC-E184-CC9C-B813-A1E856E00000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:791",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/86F552AC-E184-CC9C-B813-A1E856E00000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:793",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/86F552AC-E184-CC9C-B813-A1E856E00000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:797",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/86F552AC-E184-CC9C-B813-A1E856E00000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:183",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:326",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:327",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:329",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:328",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:334",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:392",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:399",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:396",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:398",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:397",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:395",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:400",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:403",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:404",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:406",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:405",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:408",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:410",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:409",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:412",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:413",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:414",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:415",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:417",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:420",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:419",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:430",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "step": "extract",
+    "ref": "chunk:431",
+    "error": "model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   }
+  ],
+  "extract": [
+   {
+    "chunk": 183,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 326,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 327,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 328,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 329,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 334,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 392,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 395,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 396,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 397,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 398,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 399,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 400,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 403,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 404,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 405,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 406,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 408,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 409,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 410,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 412,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 413,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 414,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 415,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 417,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 419,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 420,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 430,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 431,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/D5E60FE2-8595-CA91-A96A-A1CECF200000.pdf"
+   },
+   {
+    "chunk": 779,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/86F552AC-E184-CC9C-B813-A1E856E00000.pdf"
+   },
+   {
+    "chunk": 788,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/86F552AC-E184-CC9C-B813-A1E856E00000.pdf"
+   },
+   {
+    "chunk": 791,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/86F552AC-E184-CC9C-B813-A1E856E00000.pdf"
+   },
+   {
+    "chunk": 793,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/86F552AC-E184-CC9C-B813-A1E856E00000.pdf"
+   },
+   {
+    "chunk": 797,
+    "error": "attempt 1: model returned invalid JSON twice",
+    "url": "https://ahjojulkaisu.hel.fi/86F552AC-E184-CC9C-B813-A1E856E00000.pdf"
+   }
+  ],
+  "counts": {
+   "fetch": 0,
+   "parse": 3,
+   "llm": 34,
+   "extract": 34
+  }
+ },
+ "checks": {
+  "no window starts before first evidence": {
+   "pass": true,
+   "detail": "0 of 0 windows start before first evidence"
+  },
+  "no hidden class is shown": {
+   "pass": true,
+   "detail": "0 hidden items shown"
+  },
+  "dates agree across table, next step and sales note": {
+   "pass": true,
+   "detail": "0 disagreements in 0 projects"
+  },
+  "every shown service has a supplier profile and a source link": {
+   "pass": true,
+   "detail": "0 shown items without a supplier profile or source link"
+  },
+  "all regression tests pass": {
+   "pass": true,
+   "detail": "13 tests, 0 failures, 0 errors"
+  },
+  "dashboard generated from this pilot": {
+   "pass": true,
+   "detail": "output/dashboard.html"
+  },
+  "KPI: precision (shown projects' signals) >= 85%": {
+   "pass": false,
+   "detail": "n/a (n=0)"
+  },
+  "KPI: timing supported by source >= 90%": {
+   "pass": false,
+   "detail": "n/a (n=0)"
+  }
+ },
+ "kpis": {
+  "precision (shown projects' signals)": {
+   "value": null,
+   "target": ">= 85%",
+   "n": 0,
+   "pass": null
+  },
+  "timing supported by source": {
+   "value": null,
+   "target": ">= 90%",
+   "n": 0,
+   "pass": null
+  }
+ },
+ "cost_by_step": {
+  "extract": {
+   "calls": 205,
+   "cached": 0,
+   "cost_usd": 0.7781836,
+   "list_cost_usd": 0.7781836
+  },
+  "filter": {
+   "calls": 996,
+   "cached": 0,
+   "cost_usd": 0.1939267,
+   "list_cost_usd": 0.1939267
+  }
+ },
+ "diff": null,
+ "project_classes": {},
+ "examples": []
+}

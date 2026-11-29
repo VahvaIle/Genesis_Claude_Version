@@ -187,7 +187,7 @@ def project_opportunities(conn, project_id):
     try:
         rows = conn.execute(
             "SELECT * FROM opportunities WHERE project_id=? ORDER BY CASE classification"
-            " WHEN 'act_now' THEN 0 WHEN 'monitor' THEN 1 WHEN 'late' THEN 2 ELSE 3 END,"
+            " WHEN 'act_now_urgent' THEN 0 WHEN 'act_now' THEN 1 WHEN 'monitor' THEN 2 ELSE 3 END,"
             " COALESCE(window_start, '9999'), service_id, milestone", (project_id,)).fetchall()
     except sqlite3.OperationalError:
         return []
@@ -216,7 +216,7 @@ def project_for_prompt(conn, p):
     }
 
 
-def run(conn, llm, catalogue, note_threshold=NOTE_THRESHOLD, today=None, workers=None):
+def run(conn, llm, catalogue, note_threshold=NOTE_THRESHOLD, today=None, workers=None, write_notes=True):
     """Score projects with scored_at IS NULL, updated_at > scored_at, or feedback newer
     than scored_at; store relevance_score. The sales note is (re)generated
     for ACTIVE projects when the score >= note_threshold and the project content changed
@@ -241,11 +241,15 @@ def run(conn, llm, catalogue, note_threshold=NOTE_THRESHOLD, today=None, workers
             fb = _feedback(conn, p["id"])
             parts = score_breakdown(p, _project_signals(conn, p["id"]), catalogue, fb, today_d)
             score = max(0, min(100, sum(parts.values())))
+            if catalogue.get("project_types"):
+                # company profile: score x the best weight among the project's services
+                from .services import best_weight
+                score = int(round(score * best_weight(p, catalogue)))
             active = is_active(p)
             stats["active" if active else "inactive"] += 1
             conn.execute("UPDATE projects SET relevance_score=? WHERE id=?", (score, p["id"]))
             content_changed = p["scored_at"] is None or p["updated_at"] > p["scored_at"]
-            need_note = (active and score >= note_threshold and p["status"] != "dismissed"
+            need_note = (write_notes and active and score >= note_threshold and p["status"] != "dismissed"
                          and (content_changed or not p["sales_note"]
                               or p["sales_note_prompt_version"] != note_version))
             if not need_note:

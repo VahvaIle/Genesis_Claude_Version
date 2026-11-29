@@ -119,9 +119,10 @@ STAKEHOLDER_LABELS = {
     "other": "Other",
 }
 # genesis/engagement.py classifications, best first (digest + dashboard group by this)
-CLASSIFICATIONS = ["act_now", "monitor", "late", "too_late"]
-CLASSIFICATION_LABELS = {"act_now": "Act now", "monitor": "Monitor", "late": "Late opportunity",
-                         "too_late": "Too late"}
+CLASSIFICATIONS = ["act_now_urgent", "act_now", "monitor", "expired", "too_late", "tendered", "in_implementation"]
+CLASSIFICATION_LABELS = {"act_now_urgent": "Act now - urgent", "act_now": "Act now", "monitor": "Monitor",
+                         "expired": "Expired", "too_late": "Too late", "tendered": "Tendered",
+                         "in_implementation": "In implementation"}
 
 
 def _service_names():
@@ -198,8 +199,12 @@ def project_view(conn, row, detail=False):
     d["year"] = (d.get("earliest_date") or "")[:4] or None
     d["opportunities"] = opportunity_rows(conn, d["id"]) if d.get("id") is not None else []
     best = d["opportunities"][0] if d["opportunities"] else None
-    d["best_classification"] = best["classification"] if best else None
-    d["best_classification_label"] = best["classification_label"] if best else None
+    # the project's class (genesis/engagement.py) wins over its best single opportunity
+    pc = d.get("project_class")
+    d["best_classification"] = (pc if pc in ("act_now", "monitor") else ("hidden" if pc else
+                                (best["classification"] if best else None)))
+    d["best_classification_label"] = {"act_now": "Act now", "monitor": "Monitor", "hidden": "Hidden"}.get(
+        d["best_classification"], best["classification_label"] if best else None)
     # When = engagement window of the best opportunity; fallback: year of the earliest date
     d["when"] = best["window"] if best else (d["year"] or "-")
     d["budget_text"] = tl.budget_text(d.get("estimated_budget_eur"), d.get("budget_confidence"))

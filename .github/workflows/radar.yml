@@ -127,7 +127,8 @@ jobs:
           args="--limit $LIMIT"
           # Collection time budget: long for collect-only backfill runs, shorter when AI steps follow.
           if [ "$AI" = "true" ]; then export GENESIS_COLLECT_BUDGET_S=3000; else export GENESIS_COLLECT_BUDGET_S=14400; fi
-          [ "$AI" = "true" ] || args="$args --no-ai"
+          # Paid AI calls are explicit; each run is capped by --max-cost-usd / --max-docs (pipeline defaults).
+          if [ "$AI" = "true" ]; then args="$args --allow-paid"; else args="$args --no-ai"; fi
           [ "$AI_LIMIT" != "0" ] && args="$args --ai-limit $AI_LIMIT"
           [ "$DIGEST" = "true" ] && args="$args --digest"
           python -m genesis.pipeline $args
@@ -136,7 +137,7 @@ jobs:
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           OPENROUTER_JUDGE_MODEL: ${{ vars.OPENROUTER_JUDGE_MODEL }}
-        run: python -m genesis.evaluate --db data/genesis.sqlite --sample 50 --out output/evaluation-judged
+        run: GENESIS_ALLOW_PAID=1 python -m genesis.evaluate --db data/genesis.sqlite --sample 50 --out output/evaluation-judged
       - name: Evaluation report (deterministic part, no AI cost)
         if: always()
         continue-on-error: true

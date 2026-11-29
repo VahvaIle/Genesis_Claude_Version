@@ -1,3 +1,4 @@
+from tests import LEGACY_CATALOGUE
 import json
 import unittest
 
@@ -5,7 +6,7 @@ from genesis import catalogue, db, merge, score, timeline as tl
 from genesis.llm import FakeLLM, LLMError
 from tests.test_merge import add_signal, school_signals, yes
 
-CAT = catalogue.load()
+CAT = catalogue.load(LEGACY_CATALOGUE)
 TODAY = "2026-11-28"
 
 

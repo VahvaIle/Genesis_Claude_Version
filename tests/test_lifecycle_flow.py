@@ -2,13 +2,14 @@
 multi-document case, with FakeLLM (no network). Checks case-ID consolidation, rule
 pre-filter, lifecycle separation, estimates vs facts, and idempotency (second run =
 zero LLM calls)."""
+from tests import LEGACY_CATALOGUE
 import json
 import unittest
 
 from genesis import catalogue, db, digest, extract, feedback, filter as flt, merge, score
 from genesis.llm import FakeLLM
 
-CAT = catalogue.load()
+CAT = catalogue.load(LEGACY_CATALOGUE)
 TODAY = "2026-11-28"
 CASE_SCHOOL = "HEL 2025-004321"
 CASE_SWIM = "HEL 2023-000999"

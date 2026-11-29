@@ -1,0 +1,122 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["generated_at", "run_date", "documents_covered", "summary", "projects"],
+  "properties": {
+    "generated_at": {"type": "string"},
+    "run_date": {"type": "string"},
+    "documents_covered": {"type": "integer"},
+    "summary": {
+      "type": "object",
+      "required": ["active", "act_now", "urgent", "monitor", "by_type", "confirmed_budget_eur"],
+      "properties": {
+        "active": {"type": "integer"},
+        "act_now": {"type": "integer"},
+        "urgent": {"type": "integer"},
+        "monitor": {"type": "integer"},
+        "by_type": {
+          "type": "object",
+          "required": ["new_build", "renovation", "infrastructure", "other"],
+          "properties": {
+            "new_build": {"type": "integer"},
+            "renovation": {"type": "integer"},
+            "infrastructure": {"type": "integer"},
+            "other": {"type": "integer"}
+          }
+        },
+        "confirmed_budget_eur": {"type": "number"}
+      }
+    },
+    "projects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "score", "name", "main_source_url", "org", "unit", "stage", "stage_label",
+                     "project_type", "class", "urgent", "core_services", "services_label",
+                     "earliest_tender_date", "earliest_tender_text", "contact_window", "budget",
+                     "description", "services", "timeline", "sources"],
+        "properties": {
+          "id": {"type": "integer"},
+          "score": {"type": "integer", "minimum": 0, "maximum": 100},
+          "name": {"type": "string"},
+          "main_source_url": {"type": ["string", "null"]},
+          "org": {"type": "string"},
+          "unit": {"type": ["string", "null"]},
+          "stage": {"type": "string", "enum": ["need_identified", "planning", "budgeted", "procurement_coming", "tender_open"]},
+          "stage_label": {"type": "string"},
+          "project_type": {"type": "string", "enum": ["new_build", "renovation", "infrastructure", "other"]},
+          "class": {"type": "string", "enum": ["act_now", "monitor"]},
+          "urgent": {"type": "boolean"},
+          "core_services": {"type": "array", "items": {"type": "string"}},
+          "services_label": {"type": "array", "items": {"type": "string"}},
+          "earliest_tender_date": {"type": ["string", "null"]},
+          "earliest_tender_text": {"type": ["string", "null"]},
+          "contact_window": {
+            "type": "object",
+            "required": ["start", "end"],
+            "properties": {"start": {"type": ["string", "null"]}, "end": {"type": ["string", "null"]}}
+          },
+          "budget": {
+            "type": "object",
+            "required": ["amount_eur", "basis", "flagged", "flag_reason"],
+            "properties": {
+              "amount_eur": {"type": ["number", "null"]},
+              "basis": {"type": ["string", "null"], "enum": ["confirmed", "estimated", null]},
+              "flagged": {"type": "boolean"},
+              "flag_reason": {"type": ["string", "null"]}
+            }
+          },
+          "description": {"type": ["string", "null"]},
+          "services": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["service_id", "service", "core", "tender_date", "tender_date_text", "basis", "precision",
+                           "window_start", "window_end", "class", "action", "supplier_profile", "contacts",
+                           "confidence", "reasoning"],
+              "properties": {
+                "service_id": {"type": "string"},
+                "service": {"type": "string"},
+                "core": {"type": "boolean"},
+                "tender_date": {"type": ["string", "null"]},
+                "tender_date_text": {"type": ["string", "null"]},
+                "basis": {"type": "string", "enum": ["stated in source", "Genesis estimate"]},
+                "precision": {"type": ["string", "null"], "enum": ["day", "month", "quarter", "half", "year", "range", null]},
+                "window_start": {"type": ["string", "null"]},
+                "window_end": {"type": ["string", "null"]},
+                "class": {"type": "string"},
+                "action": {"type": "string"},
+                "supplier_profile": {"type": "string"},
+                "contacts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["role", "name"],
+                    "properties": {"role": {"type": "string"}, "name": {"type": "string"}}
+                  }
+                },
+                "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+                "reasoning": {"type": ["string", "null"]}
+              }
+            }
+          },
+          "timeline": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["date", "body", "label", "quote", "url"],
+              "properties": {
+                "date": {"type": "string"},
+                "body": {"type": ["string", "null"]},
+                "label": {"type": "string"},
+                "quote": {"type": ["string", "null"]},
+                "url": {"type": ["string", "null"]}
+              }
+            }
+          },
+          "sources": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    }
+  }
+}
