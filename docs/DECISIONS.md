@@ -47,3 +47,4 @@ Each entry: the question, what was chosen and why. The owner can change any of t
 21. **Anchor order** for a Genesis estimate: a keyword-matched confirmed milestone, then a date stated in a document, then a milestone guessed from the signal stage. Within each, the newest evidence wins.
 22. **first_evidence** includes the portal's decision history of the case (it is a document about the project).
 23. **Next step is deterministic** (best opportunity + the presenter / contact / responsible unit named in the source). The LLM writes only the 2-sentence "why"; a note that mentions any date other than the opportunity's own is replaced by a template note.
+24. **Per-run cap raised to $5** by the owner on 2026-11-29 (was $1). The $10 total stays; each run is capped at min($5, what is left of $10).

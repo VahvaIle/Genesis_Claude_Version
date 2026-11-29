@@ -9,7 +9,7 @@ on:
         default: true
       max_cost_usd:
         description: "Hard cost cap for the run (USD)"
-        default: "1.00"
+        default: "5.00"
   push:
     branches: [genesis-mvp]
 
@@ -24,11 +24,11 @@ jobs:
   pilot:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[pilot]')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       GH_TOKEN: ${{ github.token }}
       GENESIS_FETCH_WORKERS: "2"
-      MAX_COST: ${{ github.event.inputs.max_cost_usd || '1.00' }}
+      MAX_COST: ${{ github.event.inputs.max_cost_usd || '5.00' }}
       ALLOW_PAID: ${{ github.event.inputs.allow_paid || 'true' }}
     steps:
       - uses: actions/checkout@v4
