@@ -16,7 +16,8 @@ from .llm import LLM, BudgetExceeded, LLMError
 from .llm_cache import DEFAULT_CACHE, CostBudget, LLMCache
 
 AI_STEPS = ("filter", "extract", "merge", "score")
-ALL_STEPS = ("collect", "read") + AI_STEPS + ("engage",)
+# sales_note runs after engage: the note must use the same dates and class as the table.
+ALL_STEPS = ("collect", "read") + AI_STEPS + ("engage", "sales_note")
 
 
 def select_run_docs(conn, max_docs):
@@ -70,7 +71,7 @@ def run(conn, *, steps=ALL_STEPS, limit=120, ai_limit=None, llm=None, cat=None, 
                     stats["merge"] = _timed(merge.run, conn, llm)
                     conn.commit()
                 if "score" in steps:
-                    stats["score"] = _timed(score.run, conn, llm, cat)
+                    stats["score"] = _timed(score.run, conn, llm, cat, write_notes=False)
                     conn.commit()
             except BudgetExceeded as e:
                 conn.commit()
@@ -88,6 +89,11 @@ def run(conn, *, steps=ALL_STEPS, limit=120, ai_limit=None, llm=None, cat=None, 
             else:
                 stats["engage"] = _timed(engagement.run, conn, cat)
                 conn.commit()
+        if "sales_note" in steps:
+            from . import notes
+            stats["sales_note"] = _timed(notes.run, conn, None if stats.get("stopped_at_cap") else llm, cat)
+            if stats["sales_note"].get("stopped_at_cap"):
+                stats.setdefault("stopped_at_cap", "cost cap reached in sales_note (template notes used)")
         if digest:
             stats["digest"] = send_digest(conn, since_days=digest_since_days, out_dir=out_dir, log=log)
     except LLMError as e:

@@ -173,7 +173,7 @@ CREATE TABLE IF NOT EXISTS opportunities (
     lead_time_months REAL,                 -- 3..24
     window_start TEXT,                     -- ISO date
     window_end TEXT,                       -- ISO date
-    classification TEXT NOT NULL CHECK (classification IN ('act_now','monitor','late','too_late')),
+    classification TEXT NOT NULL,          -- act_now | act_now_urgent | monitor | expired | too_late | tendered | in_implementation
     confidence REAL,                       -- 0..1
     reasoning TEXT,                        -- plain-language explanation
     evidence TEXT,                         -- JSON [{"date","body","quote","url","kind"}]
@@ -213,11 +213,37 @@ MIGRATIONS = {
         "engagement": "TEXT",         # JSON {"level": "high|medium|low|none", "reason": "..."}
         "first_seen_date": "TEXT",    # earliest document date in the project's evidence
         "last_event_date": "TEXT",
+        "project_class": "TEXT",      # act_now | monitor | hidden (genesis/engagement.py)
+        "budget_flag": "TEXT",        # JSON {"reasons": [...], "note": ...} when the amount is not one project's budget
+        "relevance_class": "TEXT",    # procurement_relevant | early_signal | not_relevant (genesis/relevance.py)
+        "project_type": "TEXT",       # new_build | renovation | infrastructure | other
+    },
+    "opportunities": {
+        "precision": "TEXT",          # day | month | quarter | half | year | range of the tender date
+        "clamped": "INTEGER",         # 1 = window start moved to the first evidence (urgent)
+        "first_evidence": "TEXT",
     },
 }
 
 
+def _rebuild_opportunities(conn):
+    """Old databases have a CHECK limiting classification to act_now/monitor/late/too_late.
+    Rebuild the table without it, copying every row ('late' becomes 'expired')."""
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='opportunities'").fetchone()
+    if not row or "CHECK (classification IN" not in (row[0] or ""):
+        return
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(opportunities)")]
+    conn.execute("ALTER TABLE opportunities RENAME TO opportunities_old")
+    conn.executescript(SCHEMA[SCHEMA.index("CREATE TABLE IF NOT EXISTS opportunities"):])
+    keep = [c for c in cols if c in {r[1] for r in conn.execute("PRAGMA table_info(opportunities)")}]
+    sel = ", ".join("CASE classification WHEN 'late' THEN 'expired' ELSE classification END" if c == "classification"
+                    else c for c in keep)
+    conn.execute(f"INSERT INTO opportunities({', '.join(keep)}) SELECT {sel} FROM opportunities_old")
+    conn.execute("DROP TABLE opportunities_old")
+
+
 def migrate(conn):
+    _rebuild_opportunities(conn)
     for table, cols in MIGRATIONS.items():
         have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
         for col, decl in cols.items():

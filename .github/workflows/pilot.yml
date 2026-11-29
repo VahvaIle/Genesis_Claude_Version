@@ -1,0 +1,83 @@
+name: pilot
+
+on:
+  workflow_dispatch:
+    inputs:
+      allow_paid:
+        description: "Allow paid LLM calls"
+        type: boolean
+        default: true
+      max_cost_usd:
+        description: "Hard cost cap for the run (USD)"
+        default: "1.00"
+  push:
+    branches: [genesis-mvp]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pilot
+  cancel-in-progress: false
+
+jobs:
+  pilot:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[pilot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GENESIS_FETCH_WORKERS: "2"
+      MAX_COST: ${{ github.event.inputs.max_cost_usd || '1.00' }}
+      ALLOW_PAID: ${{ github.event.inputs.allow_paid || 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Offline tests
+        run: python -m unittest discover -s tests -t .
+      - name: Download crawl cache (release data-main)
+        run: |
+          mkdir -p data runs output
+          gh release download data-main --pattern genesis.sqlite.gz --dir data --clobber
+          gunzip -c data/genesis.sqlite.gz > data/cache.sqlite
+      - name: Download previous pilot state
+        continue-on-error: true
+        run: |
+          gh release download pilot-state --pattern llm_cache.sqlite.gz --dir data --clobber
+          gunzip -c data/llm_cache.sqlite.gz > data/llm_cache.sqlite
+          gh release download pilot-state --pattern pilot_last.json --dir runs --clobber
+      - name: Run pilot
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          PAID=""
+          if [ "$ALLOW_PAID" = "true" ]; then PAID="--allow-paid"; fi
+          python -m genesis.pilot --cache-db data/cache.sqlite --llm-cache data/llm_cache.sqlite \
+            --sample runs/pilot_sample.json $PAID --max-cost-usd "$MAX_COST" --max-docs 200 \
+            --out output --runs-dir runs
+      - name: Upload pilot state
+        if: always()
+        run: |
+          gh release view pilot-state >/dev/null 2>&1 || \
+            gh release create pilot-state --prerelease --title "pilot-state" --notes "Pilot LLM cache and last report"
+          if [ -f data/llm_cache.sqlite ]; then
+            gzip -c data/llm_cache.sqlite > data/llm_cache.sqlite.gz
+            gh release upload pilot-state data/llm_cache.sqlite.gz --clobber
+          fi
+          LAST=$(ls -d runs/latest* 2>/dev/null | head -n1)
+          if [ -d "$LAST" ]; then LAST="$LAST/report.json"; fi
+          if [ -n "$LAST" ] && [ -f "$LAST" ]; then
+            cp "$LAST" pilot_last.json
+            gh release upload pilot-state pilot_last.json --clobber
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pilot-output
+          path: |
+            output/
+            runs/
+          if-no-files-found: ignore
