@@ -1,5 +1,7 @@
 # Decisions (for owner review)
 
+**Scope:** the owner's MVP prompt replaced the v2 prompt on 2026-11-29. Out of scope now: merge fixes, paragraph-level links, feedback buttons, filter recall, full crawl. Entries below about those (15, 17, 18) are kept for later and are not built. MVP decisions start at 19.
+
 Each entry: the question, what was chosen and why. The owner can change any of these; most are config.
 
 ## Process
@@ -37,3 +39,11 @@ Each entry: the question, what was chosen and why. The owner can change any of t
 
 17. The static `dashboard.html` cannot write to the database. Feedback clicks are kept in the browser and exported as a JSON file that `python -m genesis.feedback import <file>` loads into the `feedback` table. The Streamlit dashboard writes directly.
 18. New feedback verdicts `relevant`, `not_relevant`, `already_known` are added next to the old ones (table rebuilt by a migration that copies existing rows).
+
+## MVP additions
+
+19. **Passed stated dates.** A date the source states as fact (timeline basis "stated", not hedged) whose whole period is over counts as a confirmed past date: hidden (Apollonkatu).
+20. **Backward estimates are not floored.** When the best anchor is a stated LATER milestone (e.g. completion 2027), earlier milestones are dated backwards from it; a result in the past means the window has passed (Mellinintie: already being built).
+21. **Anchor order** for a Genesis estimate: a keyword-matched confirmed milestone, then a date stated in a document, then a milestone guessed from the signal stage. Within each, the newest evidence wins.
+22. **first_evidence** includes the portal's decision history of the case (it is a document about the project).
+23. **Next step is deterministic** (best opportunity + the presenter / contact / responsible unit named in the source). The LLM writes only the 2-sentence "why"; a note that mentions any date other than the opportunity's own is replaced by a template note.
